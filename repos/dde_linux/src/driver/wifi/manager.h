@@ -58,6 +58,9 @@ enum Recv_msg_index : unsigned char {
 	DISCONNECTED,
 	SME_AUTH,
 	NOT_FOUND,
+	ASSOCIATED,
+	AUTH_TIMED_OUT,
+	TEMP_DISABLED,
 	MAX_INDEX, /* keep as last entry */
 };
 
@@ -73,6 +76,9 @@ static struct {
 	{ "CTRL-EVENT-DISCONNECTED",      23 },
 	{ "SME: Trying to authenticate",  27 },
 	{ "CTRL-EVENT-NETWORK-NOT-FOUND", 28 },
+	{ "Associated with",              15 },
+	{ "Authentication with",          19 },
+	{ "CTRL-EVENT-SSID-TEMP-DISABLED", 29 },
 };
 
 
@@ -107,6 +113,30 @@ static bool disconnected_from_network(char const *msg) {
 
 static bool connected_to_network(char const *msg) {
 	return check_recv_msg(msg, recv_table[Recv_msg_index::CONNECTED]); }
+
+
+static bool contains(char const *msg, char const *word)
+{
+	size_t const len = Genode::strlen(word);
+	for (; *msg; msg++)
+		if (Genode::strcmp(msg, word, len) == 0)
+			return true;
+	return false;
+}
+
+
+static bool associated_with_network(char const *msg) {
+	return check_recv_msg(msg, recv_table[Recv_msg_index::ASSOCIATED]); }
+
+
+/* "Authentication with <bssid> timed out." */
+static bool authentication_timed_out(char const *msg) {
+	return check_recv_msg(msg, recv_table[Recv_msg_index::AUTH_TIMED_OUT])
+	    && contains(msg, "timed out"); }
+
+
+static bool network_temp_disabled(char const *msg) {
+	return check_recv_msg(msg, recv_table[Recv_msg_index::TEMP_DISABLED]); }
 
 
 static bool scan_results(char const *msg) {
@@ -1808,6 +1838,8 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 		bool auth_failure { false };
 		bool not_found    { false };
 		bool rfkilled     { false };
+		bool associated   { false };
+		bool wrong_key    { false };
 
 		enum { MAX_REAUTH_ATTEMPTS = 3 };
 		unsigned reauth_attempts { 0 };
@@ -1825,6 +1857,8 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 
 			auth_failure     = false;
 			not_found        = false;
+			associated       = false;
+			wrong_key        = false;
 			reauth_attempts  = 0;
 			ignore_not_found = 0;
 		}
@@ -1858,11 +1892,19 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 			 * Explicitly check for the all changes provoked by
 			 * actions or events.
 			 */
-			if (state      == old.state
-			 && ap.quality == old.ap.quality
-			 && ap.ssid    == old.ap.ssid
-			 && ap.bssid   == old.ap.bssid
-			 && ap.freq    == old.ap.freq)
+			/*
+			 * The flags of a disconnect too: with a driver that associates
+			 * by itself (no CONNECTING state) a failed join goes from
+			 * DISCONNECTED to DISCONNECTED.
+			 */
+			if (state        == old.state
+			 && ap.quality   == old.ap.quality
+			 && ap.ssid      == old.ap.ssid
+			 && ap.bssid     == old.ap.bssid
+			 && ap.freq      == old.ap.freq
+			 && auth_failure == old.auth_failure
+			 && not_found    == old.not_found
+			 && rfkilled     == old.rfkilled)
 				return;
 
 			reporter.generate([&] (Generator &g) {
@@ -1987,18 +2029,50 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 			} else
 
 			/*
+			 * A wrong passphrase, as the supplicant tells it before the
+			 * CTRL-EVENT-DISCONNECTED below, whose reason may not:
+			 *
+			 * - "Associated with <bssid>" and then "Authentication with
+			 *   <bssid> timed out.": the 4-way handshake did not finish
+			 *   in the supplicant's 10 s after the association. An access
+			 *   point that resends message 1 instead of deauthenticating
+			 *   (reason 15) leaves the end to this timeout; the
+			 *   supplicant then disconnects by itself (reason 3) and
+			 *   reports no WRONG_KEY. With a driver that associates by
+			 *   itself (bcmdhd) there is no "SME: Trying to authenticate"
+			 *   before.
+			 * - CTRL-EVENT-SSID-TEMP-DISABLED ... reason=WRONG_KEY: the
+			 *   supplicant's own verdict when the link went down during
+			 *   the handshake.
+			 */
+			if (associated_with_network(msg)) {
+				_join.associated = true;
+			} else
+
+			if (authentication_timed_out(msg)) {
+				if (_join.associated)
+					_join.wrong_key = true;
+			} else
+
+			if (network_temp_disabled(msg)) {
+				if (contains(msg, "reason=WRONG_KEY"))
+					_join.wrong_key = true;
+			} else
+
+			/*
 			 * CTRL-EVENT-DISCONNECTED ... reason=...
 			 */
 			if (disconnected_from_network(msg)) {
 
 				Join_state::State const old_state           = _join.state;
 				unsigned                old_reauth_attempts = _join.reauth_attempts;
+				bool              const wrong_key           = _join.wrong_key;
 
 				Auth_result const auth_result = _auth_result(msg);
 
 				_join.reset_tracking_state();
 
-				_join.auth_failure = auth_result != Auth_result::OK;
+				_join.auth_failure = auth_result != Auth_result::OK || wrong_key;
 				_join.state        = Join_state::State::DISCONNECTED;
 
 				Accesspoint::Bssid const bssid =

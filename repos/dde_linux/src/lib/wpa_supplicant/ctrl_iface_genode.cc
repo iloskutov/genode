@@ -179,7 +179,11 @@ static void wpa_supplicant_ctrl_iface_msg_cb(void *ctx, int level,
 	  || strncmp(txt, "CTRL-EVENT-DISCONNECTED", 23) == 0
 	  || strncmp(txt, "CTRL-EVENT-NETWORK-NOT-FOUND", 28) == 0
 	  /* needed to detect connecting state */
-	  || strncmp(txt, "SME: Trying to authenticate", 27) == 0;
+	  || strncmp(txt, "SME: Trying to authenticate", 27) == 0
+	  /* needed to detect a wrong passphrase (see manager.h) */
+	  || strncmp(txt, "Associated with", 15) == 0
+	  || strncmp(txt, "Authentication with", 19) == 0
+	  || strncmp(txt, "CTRL-EVENT-SSID-TEMP-DISABLED", 29) == 0;
 	if (!forward)
 		return;
 

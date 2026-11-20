@@ -76,6 +76,34 @@ class Depot_remove::Archive_remover
 			depot.unlink(path);
 		}
 
+		/**
+		 * Remove the parent directory of 'path' if nothing is left in it
+		 *
+		 * Not '_remove_directory', which removes everything below the
+		 * parent: the other versions of a pkg or an archive.
+		 */
+		void _remove_parent_if_empty(Directory &depot, Path const &path) const
+		{
+			char const * const s = path.string();
+			size_t last = 0;
+			for (size_t i = 0; s[i]; i++)
+				if (s[i] == '/') last = i;
+			if (!last)
+				return;
+
+			Path const parent { Cstring(s, last) };
+			if (!depot.directory_exists(parent))
+				return;
+
+			bool empty = true;
+			Directory { depot, parent }.for_each_entry([&] (auto const &entry) {
+				if (entry.name() != ".." && entry.name() != ".")
+					empty = false; });
+
+			if (empty)
+				depot.unlink(parent);
+		}
+
 		template<typename FUNC = void(Path const &)>
 		void _for_each_subdir(Directory &depot, Path const &parent_dir, FUNC fn)
 		{
@@ -112,8 +140,7 @@ class Depot_remove::Archive_remover
 						return;
 					new (_alloc) Registered_path(_archive_to_delete, dependency_path); });
 				_remove_directory(depot, pkg_version_path);
-				/* try to delete the parent if it is empty, if not empty the operation fails */
-				_remove_directory(depot, Directory::join(pkg_version_path, ".."));
+				_remove_parent_if_empty(depot, pkg_version_path);
 				new (_alloc) Registered_path(_deleted_archives, pkg_version_path); });
 
 			/* keep archive dependencies that are still referenced by another PKG */
@@ -143,8 +170,7 @@ class Depot_remove::Archive_remover
 					return;
 				_remove_directory(depot, archive);
 				new (_alloc) Registered_path(_deleted_archives, archive);
-				/* try to delete the parent if it is empty, if not empty the operation fails */
-				_remove_directory(depot, Directory::join(archive, "..")); });
+				_remove_parent_if_empty(depot, archive); });
 		}
 
 		static bool _config_node_match_pkg(Node const &node, Path pkg)

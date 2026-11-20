@@ -88,6 +88,8 @@ schema deploy
     + node | category: target
   + node trace
     + node | category: target
+  + node cpu_control
+    + node | category: target
   + node vm
     + node | category: target
 

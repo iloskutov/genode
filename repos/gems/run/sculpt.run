@@ -205,6 +205,7 @@ config | prio_levels: 2
   + service LOG
   + service TRACE
   + service VM
+  + service Cpu_control
 
 + default-route
   + any-service
@@ -320,6 +321,7 @@ config | arch: } [depot_spec] { | verbose: no | prio_levels: 8 | depot_rom: depo
     + service Report
     + service File_system
     + service TRACE
+    + service Cpu_control
     + service IO_MEM
     + service IO_PORT
     + service IRQ

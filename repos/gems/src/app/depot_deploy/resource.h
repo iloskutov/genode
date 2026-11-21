@@ -30,7 +30,7 @@ struct Depot_deploy::Resource
 		AUDIO_IN, AUDIO_OUT, BLOCK, EVENT, CAPTURE, FS, NIC, GUI, GPU, LOG,
 		RM, IO_MEM, IO_PORT, IRQ, REPORT, ROM, TERMINAL, TRACE, USB, RTC,
 		I2C, PLATFORM, PIN_STATE, PIN_CONTROL, VM, PD, UPLINK, PLAY, RECORD,
-		DMA, USB_HOST, CPU_CONTROL, UNDEFINED
+		DMA, USB_HOST, CPU_CONTROL, ANDROID_CHARDEV, UNDEFINED
 	};
 
 	using Node_type = String<16>;  /* runtime node type */
@@ -64,6 +64,7 @@ struct Depot_deploy::Resource
 		case USB:         return "Usb";
 		case USB_HOST:    return "Usb_host";
 		case CPU_CONTROL: return "Cpu_control";
+		case ANDROID_CHARDEV: return "Android_chardev";
 		case RTC:         return "Rtc";
 		case PLATFORM:    return "Platform";
 		case PIN_STATE:   return "Pin_state";
@@ -101,7 +102,7 @@ struct Depot_deploy::Resource::Types
 
 	Dictionary<Entry, Node_type> dict { };
 
-	Entry const _entries[33] {
+	Entry const _entries[34] {
 		{ dict, "audio_in",    AUDIO_IN    }, /* deprecated */
 		{ dict, "audio_out",   AUDIO_OUT   }, /* deprecated */
 		{ dict, "block",       BLOCK       },
@@ -126,6 +127,7 @@ struct Depot_deploy::Resource::Types
 		{ dict, "usb",         USB         },
 		{ dict, "usb_host",    USB_HOST    },
 		{ dict, "cpu_control", CPU_CONTROL },
+		{ dict, "android_chardev", ANDROID_CHARDEV },
 		{ dict, "rtc",         RTC         },
 		{ dict, "platform",    PLATFORM    },
 		{ dict, "pin_state",   PIN_STATE   },

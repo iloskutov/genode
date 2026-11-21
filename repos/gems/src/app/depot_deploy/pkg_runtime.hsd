@@ -58,6 +58,7 @@ schema runtime
   + node irq
   + node trace
   + node vm
+  + node android_chardev
 
 + node requires
   + node | category: service

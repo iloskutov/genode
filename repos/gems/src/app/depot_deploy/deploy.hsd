@@ -90,6 +90,8 @@ schema deploy
     + node | category: target
   + node cpu_control
     + node | category: target
+  + node android_chardev
+    + node | category: target
   + node vm
     + node | category: target
 
@@ -124,6 +126,7 @@ schema deploy
   + node irq
   + node trace
   + node vm
+  + node android_chardev
 
 + node alias
   + attr name  | type: any

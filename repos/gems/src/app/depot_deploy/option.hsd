@@ -92,6 +92,8 @@ schema option
     + node | category: target
   + node cpu_control
     + node | category: target
+  + node android_chardev
+    + node | category: target
   + node vm
     + node | category: target
   + node i2c
@@ -130,6 +132,7 @@ schema option
   + node irq
   + node trace
   + node vm
+  + node android_chardev
   + node i2c
 
 + node alias

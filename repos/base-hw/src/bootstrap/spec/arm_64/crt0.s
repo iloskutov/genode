@@ -28,6 +28,9 @@
 	.global _start
 	_start:
 
+	/* the first argument of the boot loader, e.g., a device tree's address */
+	mov x9, x0
+
 	bl _mmu_disable
 
 	/**
@@ -35,7 +38,7 @@
 	 * only first CPU runs through, all others wait for wakeup
 	 */
 	_cpu_number
-	cbz x0, _crt0_fill_bss_zero
+	cbz x0, _crt0_keep_boot_arg
 	1:
 	ldr  x1, =_crt0_qemu_start_secondary_cpus
 	ldr  w1, [x1]
@@ -45,6 +48,23 @@
 	.global _crt0_qemu_start_secondary_cpus
 	_crt0_qemu_start_secondary_cpus:
 	.long 0
+
+	/**
+	 * The boot CPU keeps the argument, written with the MMU off: the cache
+	 * line is invalidated for the reads with the MMU on
+	 */
+	_crt0_keep_boot_arg:
+	adr  x8, _crt0_boot_arg
+	str  x9, [x8]
+	dsb  sy
+	dc   ivac, x8
+	dsb  sy
+	b    _crt0_fill_bss_zero
+
+	.p2align 3
+	.global _crt0_boot_arg
+	_crt0_boot_arg:
+	.quad 0
 
 
 	/*************************************

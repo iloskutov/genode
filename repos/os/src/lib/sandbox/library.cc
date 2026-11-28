@@ -206,6 +206,11 @@ struct Genode::Sandbox::Library : ::Sandbox::State_reporter::Producer,
 	/**
 	 * Sandbox::Start_model::Factory
 	 */
+	void alias_changed() override { _server_appeared_or_disappeared = true; }
+
+	/**
+	 * Sandbox::Start_model::Factory
+	 */
 	bool ready_to_create_child(Start_model::Name    const &,
 	                           Start_model::Version const &) const override;
 

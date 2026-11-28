@@ -142,6 +142,14 @@ struct Sandbox::Start_model : Noncopyable
 		virtual Alias &create_alias(Name const &) = 0;
 
 		virtual void destroy_alias(Alias &) = 0;
+
+		/**
+		 * An alias names another child now
+		 *
+		 * The routes through the alias change, so the sessions of the
+		 * children must be checked as when a server appears.
+		 */
+		virtual void alias_changed() = 0;
 	};
 
 	Name    const _name;
@@ -202,8 +210,12 @@ struct Sandbox::Start_model : Noncopyable
 
 		/* update */
 
-		if (_alias_ptr)
+		if (_alias_ptr) {
+			Alias::Child const orig_child = _alias_ptr->child;
 			_alias_ptr->update(node);
+			if (_alias_ptr->child != orig_child)
+				_factory.alias_changed();
+		}
 
 		if (_child_ptr)
 			_factory.update_child(*_child_ptr, node);

@@ -161,8 +161,12 @@ _to_vm:
 	mov  x0, #1              /* enable PIC virtualization */
 	msr  S3_4_C12_C11_0, x0
 
-	/** enable VM mode **/
-	movz x1, #0b1110000000111001
+	/**
+	 * enable VM mode (VM, FMO, IMO, AMO, TWI, TIDCP, TID0-3), WFE not
+	 * trapped (TWE): a vCPU waits for its lock on its own CPU instead of
+	 * an exit for each WFE of a spin loop
+	 **/
+	movz x1, #0b1010000000111001
 	movk x1, #0b10111, lsl 16
 	mrs  x0, hcr_el2
 	orr  x0, x0, x1

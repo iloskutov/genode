@@ -222,6 +222,7 @@ struct Hw::Arm_64_cpu
 		struct Irgn0 : Bitfield<8,  2> { };
 		struct Orgn0 : Bitfield<10, 2> { };
 		struct Sh0   : Bitfield<12, 2> { };
+		struct Ps    : Bitfield<16, 3> { };
 	);
 
 	struct Ttbr : Genode::Register<64>
@@ -239,8 +240,12 @@ struct Hw::Arm_64_cpu
 	SYSTEM_REGISTER(64, Vbar_el2, vbar_el2);
 
 	SYSTEM_REGISTER(32, Vtcr_el2, vtcr_el2,
-		struct T0sz : Bitfield<0, 6> {};
-		struct Sl0  : Bitfield<6, 2> {};
+		struct T0sz  : Bitfield<0,  6> {};
+		struct Sl0   : Bitfield<6,  2> {};
+		struct Irgn0 : Bitfield<8,  2> {};
+		struct Orgn0 : Bitfield<10, 2> {};
+		struct Sh0   : Bitfield<12, 2> {};
+		struct Ps    : Bitfield<16, 3> {};
 	);
 
 	SYSTEM_REGISTER(64, Vttbr_el2, vttbr_el2,

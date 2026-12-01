@@ -91,6 +91,7 @@ static inline void prepare_and_leave_el2(Cpu::Ttbr::access_t const ttbr,
 	Cpu::Tcr_el2::Irgn0::set(tcr_el2, 1);
 	Cpu::Tcr_el2::Orgn0::set(tcr_el2, 1);
 	Cpu::Tcr_el2::Sh0::set(tcr_el2, 0b11);
+	Cpu::Tcr_el2::Ps::set(tcr_el2, 0b10); /* 40 bits, as Tcr_el1::Ips */
 
 	/* prepare MMU usage by hypervisor code */
 	Cpu::Tcr_el2::write(tcr_el2);
@@ -106,6 +107,12 @@ static inline void prepare_and_leave_el2(Cpu::Ttbr::access_t const ttbr,
 	Cpu::Vtcr_el2::access_t vtcr = 0;
 	Cpu::Vtcr_el2::T0sz::set(vtcr, 25);
 	Cpu::Vtcr_el2::Sl0::set(vtcr, 1); /* set to starting level 1 */
+
+	/* the guest's RAM may be above 4 GiB, the tables are written cached */
+	Cpu::Vtcr_el2::Ps::set(vtcr, 0b10);
+	Cpu::Vtcr_el2::Irgn0::set(vtcr, 1);
+	Cpu::Vtcr_el2::Orgn0::set(vtcr, 1);
+	Cpu::Vtcr_el2::Sh0::set(vtcr, 0b11);
 	Cpu::Vtcr_el2::write(vtcr);
 
 	Cpu::Spsr::access_t pstate = 0;

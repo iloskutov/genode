@@ -105,6 +105,10 @@ void Board::Vcpu_context::Vm_irq::occurred()
 }
 
 
+/* a WFI of the guest exits to the VMM, the kernel never waits for it */
+void Board::Vcpu_context::Wfi::timeout_triggered() { }
+
+
 Board::Vcpu_context::Maintainance_irq::Maintainance_irq(Kernel::Cpu &cpu)
 :
 	Board::Vcpu_context::Vm_irq(Board::VT_MAINTAINANCE_IRQ, cpu)

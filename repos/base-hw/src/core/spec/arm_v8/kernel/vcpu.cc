@@ -106,6 +106,34 @@ void Board::Vcpu_context::Virtual_timer_irq::disable()
 }
 
 
+/*
+ * Ticks of the counter until 'end', at most the longest timeout of 'timer'
+ */
+static Kernel::time_t wfi_ticks(Kernel::Timer &timer, Genode::uint64_t const end)
+{
+	Kernel::time_t const now  = timer.time();
+	Kernel::time_t const max  = timer.us_to_ticks(timer.timeout_max_us());
+	Kernel::time_t const left = end > now ? end - now : 0;
+	return left < max ? left : max;
+}
+
+
+void Board::Vcpu_context::Wfi::timeout_triggered()
+{
+	if (!waiting)
+		return;
+
+	if (timer->time() < end) {
+		timer->set_timeout(*this, wfi_ticks(*timer, end));
+		return;
+	}
+
+	/* the virtual timer expired: to the VMM as if it fired in the guest */
+	waiting = false;
+	vcpu->inject_irq(Board::VT_TIMER_IRQ);
+}
+
+
 Vcpu::Vcpu(Cpu                    &cpu,
            Board::Vcpu_state      &state,
            Kernel::Signal_context &context,
@@ -118,6 +146,9 @@ Vcpu::Vcpu(Cpu                    &cpu,
 	_id(id),
 	_vcpu_context(cpu)
 {
+	_vcpu_context.wfi.vcpu  = this;
+	_vcpu_context.wfi.timer = &cpu.timer();
+
 	state.with_state([&] (auto &state) {
 		state.id_aa64isar0_el1 = Cpu::Id_aa64isar0_el1::read();
 		state.id_aa64isar1_el1 = Cpu::Id_aa64isar1_el1::read();
@@ -162,6 +193,8 @@ Vcpu::Vcpu(Cpu                    &cpu,
 
 Vcpu::~Vcpu()
 {
+	_vcpu_context.wfi.timer->discard_timeout(_vcpu_context.wfi);
+
 	_id.id.with_result([&] (auto const id) {
 		Cpu::Vttbr_el2::access_t vttbr_el2 =
 			Cpu::Vttbr_el2::Ba::masked((Cpu::Vttbr_el2::access_t)_id.table);
@@ -174,6 +207,53 @@ Vcpu::~Vcpu()
 void Vcpu::exception(Genode::Cpu_state&)
 {
 	_state.with_state([&] (auto &state) {
+
+		/*
+		 * A WFI of the guest waits in the kernel, not with an exit to the
+		 * VMM: until the virtual timer expires (an exit as if it fired in
+		 * the guest) or the VMM runs the vCPU again, e.g. with an interrupt
+		 * to inject. False if the trap is no WFI.
+		 */
+		auto wfi = [&]
+		{
+			enum : Genode::uint64_t {
+				EC_SHIFT = 26, EC_MASK = 0x3f, EC_WFX = 0x01, ISS_WFE = 1,
+				LR_PENDING = 1ULL << 62, TIMER_ENABLE = 1, TIMER_IMASK = 2 };
+
+			if (((state.esr_el2 >> EC_SHIFT) & EC_MASK) != EC_WFX
+			 || (state.esr_el2 & ISS_WFE))
+				return false;
+
+			state.ip += 4;
+
+			/* the VMM does not see the trap, an interrupt exit for it */
+			state.exception_type = Cpu::IRQ_LEVEL_EL0;
+
+			/* an interrupt pending in the list register ends a WFI at once */
+			if (_vcpu_context.ic_context.lr & LR_PENDING)
+				return true;
+
+			Board::Vcpu_context::Wfi &w = _vcpu_context.wfi;
+
+			bool const timer = state.timer.irq
+			                && (state.timer.control & TIMER_ENABLE)
+			                && !(state.timer.control & TIMER_IMASK);
+			if (timer) {
+				Genode::uint64_t const off  = state.timer.offset,
+				                       cval = state.timer.compare;
+				w.end = (cval > ~0ULL - off) ? ~0ULL : cval + off;
+
+				if (w.timer->time() >= w.end) {
+					inject_irq(Board::VT_TIMER_IRQ);
+					return true;
+				}
+				w.timer->set_timeout(w, wfi_ticks(*w.timer, w.end));
+			}
+			w.waiting = true;
+			_pause_vcpu();
+			return true;
+		};
+
 		switch (state.exception_type) {
 		case Cpu::IRQ_LEVEL_EL0: [[fallthrough]];
 		case Cpu::IRQ_LEVEL_EL1: [[fallthrough]];
@@ -182,7 +262,12 @@ void Vcpu::exception(Genode::Cpu_state&)
 			_interrupt();
 			break;
 		case Cpu::SYNC_LEVEL_EL0: [[fallthrough]];
-		case Cpu::SYNC_LEVEL_EL1: [[fallthrough]];
+		case Cpu::SYNC_LEVEL_EL1:
+			if (wfi())
+				break;
+			pause();
+			_context.submit(1);
+			break;
 		case Cpu::SERR_LEVEL_EL0: [[fallthrough]];
 		case Cpu::SERR_LEVEL_EL1:
 			pause();
@@ -243,6 +328,12 @@ void Vcpu::load()
 
 void Vcpu::run()
 {
+	Board::Vcpu_context::Wfi &w = _vcpu_context.wfi;
+	if (w.waiting) {
+		w.waiting = false;
+		w.timer->discard_timeout(w);
+	}
+
 	if (_scheduled != ACTIVE) Cpu_context::_activate();
 	_scheduled = ACTIVE;
 }
@@ -261,7 +352,17 @@ void Vcpu::pause()
 void Vcpu::inject_irq(unsigned irq)
 {
 	_state.with_state([&] (auto &state) {
-		state.irqs.last_irq = irq;
+
+		/*
+		 * The VMM sees one interrupt per exit. An end of interrupt it has
+		 * not seen yet stays: lost, the VMM would never inject into this
+		 * vCPU again. A timer that comes meanwhile (that of a vCPU waiting
+		 * in WFI) is dropped instead, it fires again once the vCPU runs.
+		 */
+		bool const eoi_pending = state.irqs.last_irq == Board::VT_MAINTAINANCE_IRQ;
+		if (!(eoi_pending && irq == Board::VT_TIMER_IRQ))
+			state.irqs.last_irq = irq;
+
 		pause();
 		_context.submit(1);
 	});

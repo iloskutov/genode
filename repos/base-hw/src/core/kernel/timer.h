@@ -80,6 +80,11 @@ class Kernel::Timer
 		void set_timeout(Timeout &timeout, time_t const duration);
 
 		/**
+		 * Remove 'timeout' if it is set
+		 */
+		void discard_timeout(Timeout &timeout) { _timeouts.remove(timeout); }
+
+		/**
 		 * Move 'timeout' with its remaining ticks to timer 'to'
 		 *
 		 * The time of all timers must be the same, which holds for

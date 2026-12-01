@@ -19,6 +19,7 @@
 /* core includes */
 #include <kernel/configuration.h>
 #include <kernel/irq.h>
+#include <kernel/timeout.h>
 #include <core_ram.h>
 
 /* base-hw internal includes */
@@ -39,6 +40,7 @@ namespace Board {
 namespace Kernel {
 	class Cpu;
 	class Vcpu;
+	class Timer;
 };
 
 
@@ -80,12 +82,28 @@ struct Board::Vcpu_context
 		void disable();
 	};
 
+	/*
+	 * A vCPU that waits in WFI of its guest, in the kernel instead of the
+	 * VMM, until its virtual timer expires or the VMM runs it again
+	 * (ARMv8 only)
+	 */
+	struct Wfi : Kernel::Timeout
+	{
+		Kernel::Vcpu    *vcpu    { nullptr };
+		Kernel::Timer   *timer   { nullptr };
+		Genode::uint64_t end     { 0 };       /* counter value awaited */
+		bool             waiting { false };
+
+		void timeout_triggered() override;
+	};
+
 	Vcpu_context(Kernel::Cpu &cpu)
 	: maintainance_irq(cpu), vtimer_irq(cpu) {}
 
 	Local_interrupt_controller::Virtual_context ic_context {};
 	Maintainance_irq maintainance_irq;
 	Virtual_timer_irq    vtimer_irq;
+	Wfi                  wfi {};
 };
 
 

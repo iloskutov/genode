@@ -191,9 +191,10 @@ class Core::Vm_session_component
 				using Group_id  = Scheduler::Group_id;
 				unsigned warp   = Scheduler::warp[Group_id::BACKGROUND];
 				unsigned weight = Scheduler::weight[Group_id::BACKGROUND];
+				/* no kernel object before 'exception_handler' and once closed */
+				uint64_t const time = kobj.constructed() ? kobj->execution_time() : 0;
 				return { label, String<5>("vCPU"),
-				         Trace::Execution_time(kobj->execution_time(), 0,
-				                               warp, weight), location };
+				         Trace::Execution_time(time, 0, warp, weight), location };
 			}
 		};
 

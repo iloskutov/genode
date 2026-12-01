@@ -65,8 +65,79 @@ class Driver::Dma_component
 
 		void _free(Dma_buffer &buf);
 
+		/*
+		 * Foreign dataspaces imported by the session, one record per
+		 * dataspace however many ranges of it are imported, keyed by its
+		 * physical address (not pinned by core, see '_map')
+		 */
+		struct Pinned : Registry<Pinned>::Element
+		{
+			addr_t const addr;      /* physical */
+			size_t const size;      /* of the dataspace */
+			unsigned     refs = 0;  /* imported ranges */
+
+			Pinned(Registry<Pinned> &registry, addr_t addr, size_t size)
+			:
+				Registry<Pinned>::Element(registry, *this), addr(addr), size(size)
+			{ }
+		};
+
+		/*
+		 * Imported ranges
+		 *
+		 * If the DMA of the session's devices is remapped by an IOMMU, each
+		 * import has a device-address range of its own ('address'), which
+		 * is mapped to the physical range in the session's IOMMU domain.
+		 */
+		struct Imported : Registry<Imported>::Element
+		{
+			Pinned      &pinned;
+			addr_t const phys;
+			size_t const size;
+
+			Constructible<Dma_address> address { };
+
+			/* returned to the client */
+			addr_t bus_addr() const {
+				return address.constructed() ? address->start : phys; }
+
+			Imported(Registry<Imported> &registry, Pinned &pinned,
+			         addr_t phys, size_t size)
+			:
+				Registry<Imported>::Element(registry, *this),
+				pinned(pinned), phys(phys), size(size)
+			{ pinned.refs++; }
+
+			~Imported() { pinned.refs--; }
+		};
+
+		Registry<Pinned>   _pinned   { };
+		Registry<Imported> _imported { };
+
+		Memory::Constrained_obj_allocator<Pinned>   _pinned_alloc   { _md_alloc };
+		Memory::Constrained_obj_allocator<Imported> _imported_alloc { _md_alloc };
+
 		/* cause of a denied allocation, said once per session */
 		bool _alloc_map_failed_warned = false;
+
+		/* causes of denied imports, each said once per session */
+		bool _import_kernel_io_mmu_warned = false;
+		bool _import_io_mmu_missing_warned = false;
+		bool _import_no_address_warned    = false;
+		bool _import_map_failed_warned    = false;
+
+		Pinned *_pinned_at(addr_t);
+
+		Import_result _import_range(Pinned &, addr_t offset, size_t size,
+		                            Dataspace_capability);
+
+		Import_result _map(Imported &, Dataspace_capability);
+
+		void _unmap(Imported &);
+
+		void _unpin_unused(Pinned &);
+
+		void _release(Imported &);
 
 		/*
 		 * Noncopyable
@@ -97,6 +168,8 @@ class Driver::Dma_component
 		Alloc_result alloc(size_t, Cache) override;
 		void free(Ram_dataspace_capability ram_cap) override;
 		addr_t bus_addr(Ram_dataspace_capability) override;
+		Import_result import(Dataspace_capability, addr_t, size_t) override;
+		void release(addr_t) override;
 };
 
 #endif /* _SRC__DRIVER__PLATFORM__DMA_COMPONENT_H_ */

@@ -1,0 +1,67 @@
+#
+# Import of foreign dataspaces into a Dma session of the platform driver
+#
+
+assert {[have_spec hw]}
+
+build { core init lib/ld timer driver/platform test/dma_import }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service IRQ
+  + service IO_MEM
+  + service PD
+  + service RM
+  + service CPU
+  + service LOG
+
++ default-route | + any-service | + parent
++ default | caps: 200 | ram: 2M
+
++ start platform | ram: 8M | managing_system: yes
+  + provides
+    + service Platform
+    + service Dma
+  + config
+    + policy | label_prefix: granted | dma_import: yes
+    + policy | label_prefix: denied
+
++ start granted | ram: 4M
+  + binary test-dma_import
+  + route
+    + service Dma | + child platform
+    + any-service | + parent
+
++ start denied | ram: 4M
+  + binary test-dma_import
+  + config | expect_denied: yes
+  + route
+    + service Dma | + child platform
+    + any-service | + parent
+-
+}
+
+set fd [open [run_dir]/genode/devices w]
+puts $fd "devices\n+ device dummy\n-"
+close $fd
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic "
+
+run_genode_until {.*--- dma import test (finished|failed.*) ---.*\n.*--- dma import test (finished|failed.*) ---.*\n} 180
+
+if {[regexp {test failed} $output]} {
+	puts stderr "Error: dma import test failed"
+	exit 1
+}
+
+# a passing test prints no error, neither the test nor core nor a server
+if {[regexp {Error: } $output]} {
+	puts stderr "Error: dma import test printed an error message"
+	exit 1
+}

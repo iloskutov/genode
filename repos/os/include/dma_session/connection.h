@@ -63,6 +63,37 @@ class Dma::Connection : public Genode::Connection<Session>,
 
 			return result;
 		}
+
+		/**
+		 * Import a range of a dataspace, upgrade the session on demand
+		 *
+		 * The session pays for the size of the whole dataspace when the
+		 * first range of it is imported, not for the range. The size of the
+		 * dataspace is not asked for: its owner may have freed it, and an
+		 * RPC to a dataspace that is gone ends the calling thread. If the
+		 * session lacks RAM quota, it is upgraded by the size of the range
+		 * (at least 4096 bytes), several times for a small range of a large
+		 * dataspace.
+		 */
+		Import_result import(Dataspace_capability ds, addr_t offset, size_t size) override
+		{
+			for (;;) {
+				Import_result const result = call<Rpc_import>(ds, offset, size);
+
+				bool const out_of_ram = result.convert<bool>(
+					[&] (Import)         { return false; },
+					[&] (Import_error e) { return e == Import_error::OUT_OF_RAM; });
+				bool const out_of_caps = result.convert<bool>(
+					[&] (Import)         { return false; },
+					[&] (Import_error e) { return e == Import_error::OUT_OF_CAPS; });
+
+				if      (out_of_ram)  upgrade_ram(max((size_t)4096, size));
+				else if (out_of_caps) upgrade_caps(2);
+				else                  return result;
+			}
+		}
+
+		void release(addr_t bus_addr) override { call<Rpc_release>(bus_addr); }
 };
 
 #endif /* _INCLUDE__PLATFORM_SESSION__CONNECTION_H_ */

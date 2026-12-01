@@ -390,6 +390,17 @@ class Dma::Session_component : public Rpc_object<Session>
 
 		addr_t bus_addr(Ram_dataspace_capability cap) override {
 			return _dma.bus_addr(cap); }
+
+		/*
+		 * This proxy re-exports the GPU driver's own Dma session. Forwarding
+		 * would let a client import under the driver's policy and release the
+		 * driver's own imports, so imports are refused here.
+		 */
+		Session::Import_result import(Dataspace_capability, addr_t,
+		                              size_t) override {
+			return Session::Import_error::DENIED; }
+
+		void release(addr_t) override { }
 };
 
 

@@ -86,7 +86,8 @@ void Driver::Root<SESSION>::update_policy()
 		with_matching_policy(pd.label(), _config.node(),
 			[&] (auto const &policy) {
 				pd.update_policy(policy.attribute_value("info", false),
-				                 policy.attribute_value("version", Version()));
+				                 policy.attribute_value("version", Version()),
+				                 policy.attribute_value("dma_import", false));
 			},
 			[&] {
 				error("No matching policy for '", pd.label().string(),
@@ -122,10 +123,11 @@ Driver::Root<SESSION>::_create_session(const char *args)
 	auto no_pd_found = [&] (Node const &policy) -> Create_result {
 
 		bool    info    = policy.attribute_value("info", false);
+		bool    dma_import = policy.attribute_value("dma_import", false);
 		Version version = policy.attribute_value("version", Version());
 
 		return _pd_alloc.create(_env, _config, _devices, _pds, label,
-		                        info, version).template convert<Create_result>(
+		                        info, version, dma_import).template convert<Create_result>(
 			[&] (auto &a) {
 				a.deallocate = false;
 				return Root_component<SESSION>::_alloc_obj(_env, a.obj,

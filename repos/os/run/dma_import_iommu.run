@@ -1,0 +1,258 @@
+#
+# Import of foreign dataspaces into a Dma session whose device is behind
+# an IOMMU that the platform driver manages itself
+#
+# The platform driver is the generic one plus an IOMMU made of software
+# (test/dma_import_iommu), which logs what it is told to map and unmap.
+#
+# A second client has a device that names an IOMMU the platform driver does
+# not have: its imports are refused.
+#
+
+assert {[have_spec hw]}
+
+build { core init lib/ld timer test/dma_import_iommu test/dma_import }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service IRQ
+  + service IO_MEM
+  + service PD
+  + service RM
+  + service CPU
+  + service LOG
+
++ default-route | + any-service | + parent
++ default | caps: 200 | ram: 2M
+
++ start platform | ram: 8M | managing_system: yes
+  + binary test-platform_iommu
+  + provides
+    + service Platform
+    + service Dma
+  + config
+    + policy | label_prefix: granted | dma_import: yes
+      + device dev0
+    + policy | label_prefix: orphan | dma_import: yes
+      + device dev1
+
++ start granted | ram: 4M
+  + binary test-dma_import
+  + config | remapped: yes
+  + route
+    + service Platform | + child platform
+    + service Dma      | + child platform
+    + any-service | + parent
+
++ start orphan | ram: 4M
+  + binary test-dma_import
+  + config | io_mmu_missing: yes
+  + route
+    + service Platform | + child platform
+    + service Dma      | + child platform
+    + any-service | + parent
+-
+}
+
+set fd [open [run_dir]/genode/devices w]
+puts $fd {devices
++ device iommu0 | type: test_iommu
++ device dev0   | type: test_dev
+  + io_mmu iommu0
++ device dev1   | type: test_dev
+  + io_mmu missing
+-}
+close $fd
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic "
+
+#
+# The checks below need the whole log, about 120 KiB, where the run tool
+# keeps the last 40 KiB by default. The setting applies to the processes
+# spawned from now on.
+#
+match_max -d 1000000
+
+# both clients have to come to their end
+run_genode_until {.*--- dma import test (finished|failed.*) ---.*\n.*--- dma import test (finished|failed.*) ---.*\n} 240
+
+if {![regexp {\-\-\- dma import test \-\-\-} $output]} {
+	puts stderr "Error: the start of the log is missing"
+	exit 1
+}
+
+set test_failed [regexp {test failed} $output]
+
+# a passing test prints no error, neither the test nor core nor a server
+set error_printed [regexp {Error: } $output]
+
+#
+# The client "orphan" asks twice, the platform driver names the cause once
+#
+set orphan_warnings [regexp -all {orphan[^\n]*import denied, the IOMMU[^\n]*is not available} $output]
+
+#
+# What the client cannot see: the log of the IOMMU
+#
+# All failed checks are reported, not the first only.
+#
+
+set failed 0
+
+proc fail { msg } {
+	global failed
+	puts stderr "Error: $msg"
+	incr failed
+}
+
+if {[regexp {iommu: overlap} $output]} {
+	fail "the IOMMU was told to map over a mapping or to unmap none" }
+
+# each mapping has to be unmapped: the test leaves nothing imported
+set adds    [regexp -all {iommu: add_range}    $output]
+set removes [regexp -all {iommu: remove_range} $output]
+
+puts "iommu: $adds mappings, $removes unmappings"
+
+if {$adds != $removes} {
+	fail "$adds mappings but $removes unmappings" }
+
+# the 200-round loops of the test alone map 1000 times
+if {$adds < 1000} {
+	fail "only $adds mappings, the imports were not mapped" }
+
+#
+# Replay of the log: each unmapping names a mapping in place with its
+# device address and size, and is followed by an IOTLB flush before the
+# IOMMU is told anything else. A range the IOMMU refused after it inserted
+# a part of it ("iommu: partial") is unmapped by the very next call, be it
+# an import or a buffer of the session. Of the violations, the first is
+# reported.
+#
+
+set hex {0x[0-9a-f]+}
+
+array set mapped { }    ;# size of each mapping in place, by device address
+set violation     ""
+set enregisters   0
+set unflushed     0     ;# an unmapping not followed by a flush yet
+set prev_phys     ""    ;# physical address of the mapping made last
+set range_imports 0     ;# mappings of 2 pages
+set partial       ""    ;# refused range that is not unmapped yet
+set partials      0
+set buffer_phys   { }   ;# physical addresses of the mappings of 4 pages
+
+proc violation { msg } {
+	global violation
+	if {$violation == ""} { set violation $msg }
+}
+
+foreach line [split $output "\n"] {
+
+	if {[regexp "iommu: add_range iova=($hex) size=($hex) phys=($hex)" $line -> iova size phys]} {
+
+		if {$unflushed} {
+			violation "no IOTLB flush after an unmapping, before: $line" }
+
+		if {$partial != ""} {
+			violation "refused range $partial not unmapped, before: $line" }
+
+		if {[info exists mapped($iova)]} {
+			violation "mapped twice: $line" }
+
+		set mapped($iova) $size
+
+		#
+		# The test imports 2 pages once, at the offset of 4 pages of the
+		# dataspace it imported as a whole right before.
+		#
+		if {$size == 0x2000} {
+			incr range_imports
+			if {$prev_phys == "" || $phys != $prev_phys + 0x4000} {
+				violation "range not mapped to its offset within the dataspace (mapping before at $prev_phys): $line" }
+		}
+		set prev_phys $phys
+
+		#
+		# The only mappings of 4 pages are a buffer of the session and the
+		# import of this buffer: the buffer's address is the ground truth
+		# for the physical address of a whole dataspace.
+		#
+		if {$size == 0x4000} { lappend buffer_phys $phys }
+
+	} elseif {[regexp "iommu: partial iova=($hex) size=($hex)" $line -> iova size]} {
+
+		incr partials
+		set partial "$iova $size"
+
+	} elseif {[regexp "iommu: remove_range iova=($hex) size=($hex)" $line -> iova size]} {
+
+		if {$unflushed} {
+			violation "no IOTLB flush after an unmapping, before: $line" }
+
+		if {![info exists mapped($iova)] || $mapped($iova) != $size} {
+			violation "unmapped what is not mapped: $line"
+		} else {
+			unset mapped($iova)
+		}
+
+		if {$partial != "" && $partial != "$iova $size"} {
+			violation "refused range $partial not unmapped, before: $line" }
+
+		set partial ""
+		set unflushed 1
+
+	} elseif {[regexp {iommu: flush} $line]} {
+
+		set unflushed 0
+
+	} elseif {[regexp {iommu: enregister} $line]} {
+
+		incr enregisters
+	}
+}
+
+if {$violation != ""} {
+	fail $violation }
+
+if {$unflushed} {
+	fail "no IOTLB flush after the last unmapping" }
+
+if {[array size mapped] != 0} {
+	fail "left mapped at the end: [lsort [array names mapped]]" }
+
+if {$partial != ""} {
+	fail "refused range $partial not unmapped" }
+
+#
+# Two loops of 200 imports that the IOMMU refuses, and 201 allocations of a
+# buffer that it refuses
+#
+if {$partials != 601} {
+	fail "$partials ranges refused by the IOMMU, expected 601" }
+
+if {[llength $buffer_phys] != 2 || [lindex $buffer_phys 0] != [lindex $buffer_phys 1]} {
+	fail "a buffer and its import are not mapped to the same physical address: $buffer_phys" }
+
+if {$range_imports != 1} {
+	fail "$range_imports mappings of 2 pages, expected the one range import" }
+
+if {$enregisters != 1} {
+	fail "the device was attached to the IOMMU domain $enregisters times, not once" }
+
+if {$orphan_warnings != 1} {
+	fail "the missing IOMMU was named $orphan_warnings times as the cause of a denied import, expected once" }
+
+if {$test_failed} {
+	fail "dma import test failed" }
+
+if {$error_printed} {
+	fail "dma import test printed an error message" }
+
+if {$failed} { exit 1 }

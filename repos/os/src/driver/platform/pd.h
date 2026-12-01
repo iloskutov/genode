@@ -62,6 +62,8 @@ class Driver::Pd
 
 		bool _info;
 
+		bool _dma_import = false;
+
 		Policy_version _version;
 
 		Dma_address_allocator _dma_address_alloc {};
@@ -90,7 +92,8 @@ class Driver::Pd
 		   Dictionary                   &dictionary,
 		   Session::Label const         &label,
 		   bool                          info,
-		   Policy_version                version);
+		   Policy_version                version,
+		   bool                          dma_import);
 
 		~Pd();
 
@@ -98,7 +101,28 @@ class Driver::Pd
 
 		bool matches(Device const &) const;
 
-		void update_policy(bool info, Policy_version version);
+		bool dma_import() const { return _dma_import; }
+
+		/**
+		 * Return true if imports of the session can be mapped for its devices
+		 *
+		 * That is the case if the DMA of the devices is remapped by an IOMMU
+		 * the platform driver manages itself. False for the kernel-managed
+		 * IOMMU and without an IOMMU.
+		 */
+		bool dma_import_mappable() const;
+
+		/**
+		 * Return true if a device of the session names an IOMMU that is
+		 * not available
+		 *
+		 * The DMA of such a session is not remapped although the devices
+		 * ROM says that the device is behind an IOMMU, e.g., because the
+		 * IOMMU's backend refused to drive it.
+		 */
+		bool dma_io_mmu_missing() const;
+
+		void update_policy(bool info, Policy_version version, bool dma_import);
 
 		void with_io_mmu_domain(auto const &fn) { fn(_domain); }
 

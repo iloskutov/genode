@@ -129,6 +129,14 @@ class Driver::Io_mmu : private Io_mmu_devices::Element
 		/* Return true if device requires physical addressing */
 		virtual bool mpu() const { return false; }
 
+		/*
+		 * Return true if the kernel maintains the translation tables
+		 *
+		 * The ranges of such an IOMMU are mapped by core, which drops the
+		 * mapping of a dataspace when its owner frees it.
+		 */
+		virtual bool kernel_managed() const { return false; }
+
 		/* Create a Io_mmu::Domain object */
 		virtual Domain & create_domain() = 0;
 		virtual void destroy_domain(Domain &) = 0;

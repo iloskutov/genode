@@ -72,6 +72,42 @@ bool Pd::_dma_remapable() const
 }
 
 
+bool Pd::dma_import_mappable() const
+{
+	if (!_dma_remapable())
+		return false;
+
+	bool kernel_managed = false;
+
+	_devices.for_each([&] (Device const &dev) {
+		if (!matches(dev)) return;
+
+		_devices.with_io_mmu(dev, [&] (auto &io_mmu) {
+			if (io_mmu.kernel_managed()) kernel_managed = true; });
+	});
+
+	return !kernel_managed;
+}
+
+
+bool Pd::dma_io_mmu_missing() const
+{
+	bool missing = false;
+
+	_devices.for_each([&] (Device const &dev) {
+		if (!matches(dev)) return;
+
+		/* as resolved for the domain: the kernel-managed IOMMU serves any name */
+		dev.with_io_mmu([&] (auto const &) {
+			bool available = false;
+			_devices.with_io_mmu(dev, [&] (auto &) { available = true; });
+			if (!available) missing = true; });
+	});
+
+	return missing;
+}
+
+
 bool Pd::matches(Device const &dev) const
 {
 	return with_matching_policy(label(), _config.node(),
@@ -93,9 +129,10 @@ bool Pd::matches(Device const &dev) const
 };
 
 
-void Pd::update_policy(bool info, Policy_version version)
+void Pd::update_policy(bool info, Policy_version version, bool dma_import)
 {
 	_info = info;
+	_dma_import = dma_import;
 	_version = version;
 	_sessions.for_each([&] (auto &session) {
 		session.update_policy(); });
@@ -124,7 +161,8 @@ Pd::Pd(Env                          &env,
        Dictionary                   &dictionary,
        Session::Label const         &label,
        bool                          info,
-       Policy_version                version)
+       Policy_version                version,
+       bool                          dma_import)
 :
 	Dictionary::Element(dictionary, label),
 	_env(env),
@@ -132,6 +170,7 @@ Pd::Pd(Env                          &env,
 	_devices(devices),
 	_label(label),
 	_info(info),
+	_dma_import(dma_import),
 	_version(version),
 	_domain(_create_domain())
 {

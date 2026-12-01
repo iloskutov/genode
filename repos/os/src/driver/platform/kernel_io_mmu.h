@@ -86,6 +86,8 @@ class Driver::Kernel_io_mmu : public Io_mmu
 
 		void enregister(Device const &, Domain &) override;
 		void deregister(Device const &, Domain &) override;
+
+		bool kernel_managed() const override { return true; }
 };
 
 

@@ -62,6 +62,33 @@ ROM will contain detailed information about physical resources of the devices
 of its virtual bus. This is only useful, when using ported legacy drivers, which
 operate with global names of physical resources.
 
+The 'dma_import' attribute (default "no") of a policy permits its sessions
+to import dataspaces of other components into their Dma session
+('Dma::Session::import'). The platform driver then lets the session's
+device reach memory it did not allocate itself. The memory stays reachable
+until the session releases it, even if its owner frees it meanwhile. Grant
+it only to drivers that are handed buffers by design, like a display
+driver that shows the buffers of the GUI server.
+
+! + policy | label_prefix: fb_driver | dma_import: yes
+
+A session pays for an imported dataspace once, with the size of the
+whole dataspace, however many ranges of it are imported: from the import
+of its first range until the release of its last one. Closing the session
+releases all its imports. A policy update that takes 'dma_import' away
+denies new imports but leaves existing ones in place, because the pin is
+what keeps the memory from reuse while the device may still access it.
+The platform driver needs 'managing_system' for imports.
+
+If the DMA of the session's devices is remapped by an IOMMU that the
+platform driver manages itself, each import is mapped into the session's
+IOMMU domain and gets a device-address range of its own. The address
+returned for the import is the start of that range, not the physical
+address. The release unmaps the range before the memory is unpinned.
+Imports are refused for sessions behind the IOMMU managed by the kernel:
+core drops such a mapping when the owner of the dataspace frees it, so
+the device would fault on memory the session still holds.
+
 Policy for PCI devices
 ----------------------
 

@@ -40,6 +40,8 @@ _from_host:
 	beq _to_vm
 	cmp x0, #1
 	beq _invalidate_tlb
+	cmp x0, #2
+	beq _invalidate_el2_tlb
 	eret
 
 _to_vm:
@@ -193,6 +195,19 @@ _invalidate_tlb:
 	msr  vttbr_el2, x1
 	tlbi vmalle1is
 	msr  vttbr_el2, xzr
+	eret
+
+
+/*
+ * EL2 uses the kernel's translation table, whose changes core invalidates
+ * at EL1 only: a vCPU's state may be at an address that EL2 still
+ * translates to the memory of a former one
+ */
+_invalidate_el2_tlb:
+	dsb  ishst
+	tlbi alle2is
+	dsb  ish
+	isb
 	eret
 
 

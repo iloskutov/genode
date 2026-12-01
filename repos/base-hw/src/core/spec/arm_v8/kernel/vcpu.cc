@@ -146,6 +146,12 @@ Vcpu::Vcpu(Cpu                    &cpu,
 			}
 		}
 
+		/*
+		 * The state may be at a core address of a former vCPU's state,
+		 * which EL2 may still translate to the former memory
+		 */
+		Hypervisor::invalidate_el2_tlb();
+
 		/* once constructed, exit with a startup exception */
 		_pause_vcpu();
 		state.exception_type = Genode::VCPU_EXCEPTION_STARTUP;

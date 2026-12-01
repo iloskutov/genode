@@ -21,6 +21,7 @@ namespace Hypervisor {
 	enum Call_number {
 		WORLD_SWITCH   = 0,
 		TLB_INVALIDATE = 1,
+		EL2_TLB_INVALIDATE = 2,
 	};
 
 	using Call_arg = Genode::umword_t;
@@ -37,6 +38,12 @@ namespace Hypervisor {
 	inline void invalidate_tlb(Call_arg ttbr)
 	{
 		hypervisor_call(TLB_INVALIDATE, ttbr, 0, 0, 0);
+	}
+
+
+	inline void invalidate_el2_tlb()
+	{
+		hypervisor_call(EL2_TLB_INVALIDATE, 0, 0, 0, 0);
 	}
 
 

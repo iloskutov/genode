@@ -432,9 +432,18 @@ Device_component::Device_component(Registry<Device_component> &registry,
 						                      false);
 						session.with_io_mmu_domain([&] (auto &domain) {
 							if (domain.add_range(range, range.start,
-							                 rmem.io_mem->dataspace()).failed())
-								Genode::error("Inserting DMA buffer into ",
-								              "IOMMU table failed!");
+							                 rmem.io_mem->dataspace()).failed()) {
+								Genode::error("Inserting reserved memory ",
+								              Hex_range<addr_t>(range.start,
+								                                range.size),
+								              " into IOMMU table failed, it is ",
+								              "not mapped!");
+
+								/* nothing of a failed range may stay mapped */
+								domain.remove_range(range);
+								session.for_each_io_mmu([&] (auto &io_mmu) {
+									io_mmu.iotlb_flush(domain); });
+							}
 						});
 					},
 					[&] (auto err) {

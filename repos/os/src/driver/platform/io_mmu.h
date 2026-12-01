@@ -65,7 +65,15 @@ class Driver::Io_mmu : private Io_mmu_devices::Element
 				using Error  = Page_table_error;
 				using Result = Attempt<Ok, Error>;
 
-				/* interface for adding/removing DMA buffers */
+				/*
+				 * interface for adding/removing DMA buffers
+				 *
+				 * A failed 'add_range' may leave a part of the range
+				 * mapped. Each caller removes it with 'remove_range' of
+				 * the same range, which the backend has to accept, and
+				 * flushes the IOTLBs of the session before it gives up
+				 * the range. Nobody uses a range that failed.
+				 */
 				virtual Result add_range(Range const &, addr_t const,
 				                         Dataspace_capability const) {
 					return Ok(); };

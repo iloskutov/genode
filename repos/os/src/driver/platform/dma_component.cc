@@ -17,15 +17,22 @@
 
 using Driver::Dma_component;
 
-void Dma_component::_free(Dma_buffer &buf)
+/*
+ * Remove the buffer from the IOMMU and flush the IOTLBs
+ */
+void Dma_component::_unmap(Dma_buffer &buf)
 {
-	Ram_dataspace_capability cap = buf.cap;
-
 	with_io_mmu_domain([&] (auto &domain) {
 		domain.remove_range({ buf.dma_addr(), buf.phys_range.size });
 		for_each_io_mmu([&] (auto &io_mmu) {
 			io_mmu.iotlb_flush(domain); });
 	});
+}
+
+
+void Dma_component::_free(Dma_buffer &buf)
+{
+	_unmap(buf);
 
 	_dma_buffer_alloc.destroy(buf);
 }
@@ -72,14 +79,33 @@ Dma::Session::Alloc_result Dma_component::alloc(size_t const size, Cache cache)
 			return a.obj.constructed().template convert<Alloc_result>(
 				[&] (auto) {
 					return _update_iommu_costs().convert<Alloc_result>(
-					[&] (auto) {
+					[&] (auto) -> Alloc_result {
 						auto &buf = a.obj;
 						if (_pd._domain.add_range({buf.dma_addr(),
 						                          buf.phys_range.size},
 						                          buf.phys_range.start,
-						                          buf.cap).failed())
-							Genode::error("Inserting DMA buffer into ",
-							              "IOMMU table failed!");
+						                          buf.cap).failed()) {
+							if (!_alloc_map_failed_warned)
+								warning(_pd.label(), ": allocation denied, "
+								        "the IOMMU failed to map ",
+								        Hex(buf.phys_range.size), " bytes at ",
+								        Hex(buf.dma_addr()));
+							_alloc_map_failed_warned = true;
+
+							/*
+							 * The device would use an address that nothing
+							 * translates, or that translates to the memory of
+							 * someone else. So there is no buffer: what the
+							 * backend mapped of it before it failed is removed,
+							 * and the buffer is freed with its device addresses
+							 * when 'a' goes out of scope, as by '_free'.
+							 *
+							 * A quota upgrade of the session does not cure the
+							 * failure, hence 'DENIED'.
+							 */
+							_unmap(buf);
+							return Alloc_error::DENIED;
+						}
 						a.deallocate = false;
 						return a.obj.cap;
 					},

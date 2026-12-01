@@ -61,7 +61,12 @@ class Driver::Dma_component
 
 		Attempt<Ok, Alloc_error> _update_iommu_costs();
 
+		void _unmap(Dma_buffer &buf);
+
 		void _free(Dma_buffer &buf);
+
+		/* cause of a denied allocation, said once per session */
+		bool _alloc_map_failed_warned = false;
 
 		/*
 		 * Noncopyable

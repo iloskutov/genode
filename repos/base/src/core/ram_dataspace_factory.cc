@@ -201,9 +201,16 @@ size_t Ram_dataspace_factory::ram_size(Ram_dataspace_capability ds_cap)
 
 addr_t Ram_dataspace_factory::dataspace_dma_addr(Ram_dataspace_capability ds_cap)
 {
+	/*
+	 * Of any RAM dataspace, also of one of another PD, but of no other
+	 * kind of dataspace (I/O memory, ROM): only a PD with the
+	 * managing-system role asks (Pd_session_component::dma_addr), the
+	 * platform driver for an import into a device's IOMMU (Dma session).
+	 * Nothing is pinned, the owner may still free the dataspace.
+	 */
 	addr_t result = 0;
 	_ep.apply(ds_cap, [&] (Dataspace_component *c) {
-		if (c && c->owner(*this))
+		if (c && c->ram())
 			result = c->phys_addr(); });
 
 	return result;

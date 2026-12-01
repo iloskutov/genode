@@ -122,6 +122,12 @@ class Core::Dataspace_component : public Rpc_object<Linux_dataspace>
 		bool owner(Dataspace_owner const &o) const { return _owner == &o; }
 
 		/**
+		 * Return true for a RAM dataspace, owned by the PD's RAM dataspace
+		 * factory (other dataspaces have no owner)
+		 */
+		bool ram() const { return _owner != nullptr; }
+
+		/**
 		 * Detach dataspace from all rm sessions.
 		 */
 		void detach_from_rm_sessions() { }

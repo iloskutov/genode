@@ -167,14 +167,12 @@ void Cpu::clear_memory_region(addr_t const addr, size_t const size,
 	/* normal memory is cleared by D-cache zeroing */
 	auto normal = [] (addr_t const base) {
 		asm volatile("dc zva,  %0" :: "r" (base));
-		asm volatile("ic ivau, %0" :: "r" (base));
 	};
 
 	/* DMA memory gets additionally evicted from the D-cache */
 	auto dma = [] (addr_t const base) {
 		asm volatile("dc zva,   %0" :: "r" (base));
 		asm volatile("dc civac, %0" :: "r" (base));
-		asm volatile("ic ivau,  %0" :: "r" (base));
 	};
 
 	if (changed_cache_properties) {
@@ -183,6 +181,13 @@ void Cpu::clear_memory_region(addr_t const addr, size_t const size,
 		cache_maintainance(addr, size, normal);
 	}
 
+	/*
+	 * One invalidation of all instruction caches instead of one per line
+	 * ('ic ivau' is broadcast to all CPUs: a cleared dataspace of 10 MiB
+	 * took about 60 ms on the Pixel 7, mostly for these)
+	 */
+	asm volatile("dsb ish");
+	asm volatile("ic ialluis");
 	asm volatile("dsb ish");
 	asm volatile("isb");
 }

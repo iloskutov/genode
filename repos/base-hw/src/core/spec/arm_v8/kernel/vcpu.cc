@@ -226,6 +226,13 @@ void Vcpu::load()
 		addr_t ic_context = Hw::Mm::el2_addr(&_vcpu_context.ic_context);
 		addr_t host       = Hw::Mm::el2_addr(&host_context(_cpu()));
 
+		/*
+		 * Return to the address space active now, not to the one of the
+		 * first switch on this CPU: that PD may be gone, its tables and
+		 * its ASID reused by another PD
+		 */
+		host_context(_cpu()).ttbr0_el1 = Cpu::Ttbr0_el1::read();
+
 		_id.id.with_result([&] (auto const id) {
 			Cpu::Vttbr_el2::Asid::set(vttbr_el2, id);
 			Hypervisor::switch_world(guest, host, ic_context, vttbr_el2);

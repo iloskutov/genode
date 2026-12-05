@@ -344,6 +344,12 @@ class Core::Trace::Subject_registry
 		Filter     const _filter;
 		unsigned         _id_cnt  { 0 };
 		Mutex            _mutex   { };
+
+		/*
+		 * Sources with a lower id were examined by an earlier import: the
+		 * ids of sources only grow, and their labels never change
+		 */
+		unsigned _next_source_id { 0 };
 		Subjects         _entries { };
 
 		using Subject_alloc = Memory::Constrained_obj_allocator<Subject>;
@@ -406,10 +412,13 @@ class Core::Trace::Subject_registry
 			};
 
 			Import_result result = Ok();
+			unsigned      next   = _next_source_id;
 
 			_sources.for_each_source([&] (Source &source) {
-				if (result.failed())
+				if (result.failed() || source.id().value < _next_source_id)
 					return;
+
+				next = max(next, source.id().value + 1);
 
 				Source::Info const info = source.info();
 
@@ -429,6 +438,10 @@ class Core::Trace::Subject_registry
 					[&] (Alloc_error e) { result = e; }
 				);
 			});
+
+			/* after a failure, the next import examines the new sources again */
+			if (result.ok())
+				_next_source_id = next;
 
 			return result;
 		}

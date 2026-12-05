@@ -17,6 +17,7 @@
 
 /* core includes */
 #include <kernel/scheduler.h>
+#include <cpu_control_session/sched_trace.h>
 #include <kernel/timer.h>
 
 namespace Kernel {
@@ -112,6 +113,12 @@ class Kernel::Cpu_context : private Scheduler::Context
 		virtual ~Cpu_context();
 
 		using Scheduler::Context::execution_time;
+
+		/*
+		 * Id in the records of context switches
+		 * (Cpu_control::Sched_trace), set by core before the context runs
+		 */
+		Genode::uint16_t sched_trace_id { Genode::Cpu_control::Sched_trace::ID_UNKNOWN };
 
 		/**
 		 * Returns true if this context is assigned to a

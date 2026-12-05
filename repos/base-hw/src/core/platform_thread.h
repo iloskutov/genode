@@ -29,6 +29,7 @@
 #include <object.h>
 #include <dataspace_component.h>
 #include <trace/source_registry.h>
+#include <sched_trace_id.h>
 
 /* kernel includes */
 #include <kernel/core_interface.h>
@@ -115,6 +116,9 @@ class Core::Platform_thread : Noncopyable
 		bool _main_thread;
 
 		Affinity::Location _location;
+
+		/* freed after '_kobj' is destroyed */
+		Sched_trace_id _sched_trace_id;
 
 		Kernel_object<Kernel::Thread> _kobj;
 
@@ -331,6 +335,8 @@ class Core::Core_platform_thread : Noncopyable
 		unsigned               _group_id { 0 };
 
 		Affinity::Location _location;
+
+		Sched_trace_id _sched_trace_id { "core", _label.string() };
 
 		Kernel_object<Kernel::Core_thread> _kobj;
 

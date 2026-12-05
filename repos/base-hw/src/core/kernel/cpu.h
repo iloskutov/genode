@@ -100,6 +100,10 @@ class Kernel::Cpu : public Board::Cpu, private Irq::Pool,
 
 		/* whether the idle thread runs, as last recorded in 'cpu_stats' */
 		bool _stats_idle { false };
+
+		/* id of the context that runs, as last recorded in 'sched_trace' */
+		Genode::uint16_t _sched_trace_last { Genode::Cpu_control::Sched_trace::ID_IDLE };
+
 		Scheduler   _scheduler;
 		Ipi         _ipi_irq;
 		bool        _current_context_deleted { false };

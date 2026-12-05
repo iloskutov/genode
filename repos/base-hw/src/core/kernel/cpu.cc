@@ -17,6 +17,7 @@
 /* core includes */
 #include <kernel/cpu.h>
 #include <kernel/cpu_stats.h>
+#include <kernel/sched_trace.h>
 #include <kernel/thread.h>
 #include <kernel/irq.h>
 #include <kernel/pd.h>
@@ -178,6 +179,17 @@ Cpu::Context_change Cpu::schedule_next_context(Context &former)
 		cpu_stats_switch(_id.value, idle);
 	}
 
+	if (&current_context() != &former || _current_context_deleted) {
+		using namespace Genode::Cpu_control;
+		Sched_trace::Out_state const state =
+			_current_context_deleted ? Sched_trace::DEAD
+			                         : former.ready() ? Sched_trace::PREEMPTED
+			                                          : Sched_trace::BLOCKED;
+		Genode::uint16_t const in = current_context().sched_trace_id;
+		sched_trace_switch(_id.value, _sched_trace_last, in, state);
+		_sched_trace_last = in;
+	}
+
 	if (_current_context_deleted) {
 		_current_context_deleted = false;
 		return Context_change::DELETED;
@@ -225,6 +237,10 @@ Cpu::Cpu(Cpu_pool &cpu_pool, Pd &core_pd)
 		cpu = cpu->next();
 	cpu = (cpu && rear(*cpu)) ? cpu : nullptr;
 	cpu_pool._cpus.insert(this, cpu);
+
+	/* the idle thread and the halted CPU appear as idle in the records */
+	_idle.sched_trace_id     = Genode::Cpu_control::Sched_trace::ID_IDLE;
+	_halt_job.sched_trace_id = Genode::Cpu_control::Sched_trace::ID_IDLE;
 }
 
 

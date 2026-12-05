@@ -24,6 +24,8 @@
 #include <pager.h>
 #include <platform.h>
 #include <platform_pd.h>
+#include <kernel/cpu_stats.h>
+#include <kernel/sched_trace.h>
 #include <kernel/main.h>
 
 /* base-hw internal includes */
@@ -265,6 +267,17 @@ Platform::Platform()
 					[&] (Alloc_error) { });
 			},
 			[&] (Alloc_error) { });
+	}
+
+	/* context switches as ROM module (Cpu_control::Sched_trace) */
+	if (Kernel::cpu_stats_counter_hz()) {
+		addr_t const virt = addr_t(Kernel::sched_trace_base());
+		addr_t const phys = core_phys_addr(virt);
+		if (phys)
+			new (core_mem_alloc())
+				Rom_module(_rom_fs, "sched_trace", phys, Kernel::sched_trace_size());
+		else
+			error("no physical address of the context-switch records");
 	}
 
 	class Idle_thread_trace_source : public  Trace::Source::Info_accessor,

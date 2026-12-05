@@ -73,9 +73,12 @@ Platform_thread::Platform_thread(Platform_pd              &pd,
 	_group_id(_priority_to_group(priority)),
 	_main_thread(!pd._thread_associated),
 	_location(location.xpos(), location.ypos()), /* limit width/height to 1 */
+	_sched_trace_id(pd.name().string(), _label.string()),
 	_kobj(_kobj.CALLED_FROM_CORE, pd.kernel_pd(),
 	      Platform::kernel_cpu_idx(_location), _group_id, _label.string())
 {
+	_kobj->sched_trace_id = _sched_trace_id.value;
+
 	_utcb.ds.with_result([&] (auto &) {
 		_address_space = pd.weak_ptr();
 		pd._thread_associated = true;
@@ -262,6 +265,8 @@ Core_platform_thread::Core_platform_thread(Label const &label,
 	_kobj(_kobj.CALLED_FROM_CORE, Platform::kernel_cpu_idx(_location),
 	      _label.string())
 {
+	_kobj->sched_trace_id = _sched_trace_id.value;
+
 	/*
 	 * All non-core threads use the typical dataspace/rm_session
 	 * mechanisms to allocate and attach its UTCB.

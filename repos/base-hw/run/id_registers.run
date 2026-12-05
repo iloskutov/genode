@@ -1,0 +1,39 @@
+#
+# Check that user code can read the ID registers (emulated by the kernel)
+#
+
+assert {[have_spec arm_v8a]}
+assert {[have_spec hw]}
+
+build { core lib/ld init test/id_registers }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service LOG
+  + service PD
+  + service CPU
+  + service ROM
+
++ default-route
+  + any-service
+    + parent
+
++ default | caps: 100 | ram: 1M
+
++ start test-id_registers | caps: 200 | ram: 2M
+-
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic"
+
+run_genode_until {id_registers test (passed|failed).*\n} 60
+
+if {![regexp {id_registers test passed} $output]} {
+	puts stderr "Error: the ID registers are not readable as expected"
+	exit -1
+}

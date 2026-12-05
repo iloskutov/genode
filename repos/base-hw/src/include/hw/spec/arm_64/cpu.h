@@ -80,6 +80,8 @@ struct Hw::Arm_64_cpu
 		struct Ec : Bitfield<26, 6>
 		{
 			enum Exception {
+				UNKNOWN                 = 0b000000,
+				MSR_MRS                 = 0b011000,
 				SVC                     = 0b010101,
 				INST_ABORT_LOW_LEVEL    = 0b100000,
 				INST_ABORT_SAME_LEVEL   = 0b100001,

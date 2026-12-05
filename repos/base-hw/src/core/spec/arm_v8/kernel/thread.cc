@@ -17,6 +17,9 @@
 
 #include <hw/memory_map.h>
 
+/* base-hw core includes */
+#include <spec/arm_v8/kernel/id_registers.h>
+
 extern "C" void kernel_to_user_context_switch(void *, void *);
 
 using namespace Kernel;
@@ -71,6 +74,12 @@ void Thread::exception(Genode::Cpu_state &state)
 			case Cpu::Esr::Ec::BRK:
 				_exception();
 				return;
+			case Cpu::Esr::Ec::UNKNOWN: [[fallthrough]];
+			case Cpu::Esr::Ec::MSR_MRS:
+				/* user code that reads the ID registers */
+				if (type == Cpu::SYNC_LEVEL_EL0 && Id_registers::emulate_mrs(state))
+					return;
+				[[fallthrough]];
 			default:
 				raw("Unknown cpu exception EC=", Cpu::Esr::Ec::get(state.esr_el1),
 				    " ISS=", Cpu::Esr::Iss::get(state.esr_el1),

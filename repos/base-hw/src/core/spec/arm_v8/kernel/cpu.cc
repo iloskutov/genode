@@ -14,10 +14,18 @@
 /* core includes */
 #include <kernel/cpu.h>
 #include <hw/memory_consts.h>
+#include <spec/arm_v8/kernel/id_registers.h>
+
+
+Genode::uint64_t Kernel::Id_registers::_value[Kernel::Id_registers::COUNT];
+bool             Kernel::Id_registers::_valid;
 
 
 void Kernel::Cpu::_arch_init()
 {
+	/* each CPU on its own, one at a time */
+	Id_registers::add_executing_cpu();
+
 	/* enable timer interrupt */
 	_pic.unmask(_timer.interrupt_id(), id());
 }

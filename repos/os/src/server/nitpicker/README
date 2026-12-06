@@ -146,6 +146,21 @@ policy component to make a new focus permanent by providing an updated 'focus'
 ROM.
 
 
+Screen off
+----------
+
+With the 'config' attribute 'display' set to 'rom', nitpicker obtains the
+state of the screen from a ROM module named 'display', e.g., the report of a
+lock screen that switches the panel on and off:
+
+! <config display="off"/>
+
+While its 'display' attribute is 'off', the capture clients get a black
+screen and no damage, so that a driver can stop capturing, and no client
+receives a sync signal, so that clients that draw on sync stop drawing. When
+the screen is on again, it is captured anew as a whole.
+
+
 Hovering policy
 ---------------
 

@@ -225,6 +225,8 @@ class Nitpicker::Capture_root : public Root_component<Capture_session>
 
 		Rect _fallback_bounding_box { };
 
+		bool _blank = false;
+
 	protected:
 
 		Create_result _create_session(const char *args) override
@@ -234,6 +236,8 @@ class Nitpicker::Capture_root : public Root_component<Capture_session>
 				                            session_resources_from_args(args),
 				                            session_label_from_args(args),
 				                            _handler, _view_stack);
+
+			session.blank(_blank);
 
 			_action.capture_client_appeared_or_disappeared();
 			return session;
@@ -381,6 +385,13 @@ class Nitpicker::Capture_root : public Root_component<Capture_session>
 				session.process_damage(); });
 		}
 
+		void blank(bool blank)
+		{
+			_blank = blank;
+			_sessions.for_each([&] (Capture_session &session) {
+				session.blank(blank); });
+		}
+
 		void report_panorama(Generator &g, Rect const domain_panorama) const
 		{
 			gen_attr(g, domain_panorama);
@@ -457,10 +468,14 @@ struct Nitpicker::Main : Focus_updater, Hover_updater,
 	/**
 	 * Deliver the sync signal to the sessions with a pixel on screen
 	 *
-	 * A session whose views are hidden or covered is not asked to draw.
+	 * A session whose views are hidden or covered is not asked to draw,
+	 * none while the screen is off.
 	 */
 	void _submit_sync()
 	{
+		if (!_display_on)
+			return;
+
 		_view_stack.mark_shown();
 
 		for (Gui_session *s = _session_list.first(); s; s = s->next())
@@ -665,6 +680,32 @@ struct Nitpicker::Main : Focus_updater, Hover_updater,
 	struct Announced { bool capture, event; } _announced { };
 
 	Constructible<Attached_rom_dataspace> _focus_rom { };
+
+	/*
+	 * The screen's state of the ROM "display" ('display: rom' in the
+	 * config), e.g. the report of a lock screen that switches the panel:
+	 * while off, the capture clients get black and no session a sync
+	 */
+	Constructible<Attached_rom_dataspace> _display_rom { };
+
+	bool _display_on = true;
+
+	void _handle_display()
+	{
+		bool on = true;
+		if (_display_rom.constructed()) {
+			_display_rom->update();
+			on = (_display_rom->node().attribute_value("display", String<8>("on")) != "off");
+		}
+
+		if (on == _display_on)
+			return;
+
+		_display_on = on;
+		_capture_root.blank(!on);
+	}
+
+	Signal_handler<Main> _display_handler { _env.ep(), *this, &Main::_handle_display };
 
 	Gui_root _gui_root { _env, *this, _config_rom, _session_list, *_domain_registry,
 	                     _global_keys, _view_stack, _user_state, _pointer_origin,
@@ -1161,6 +1202,16 @@ void Nitpicker::Main::_handle_config()
 		_focus_rom.construct(_env, "focus");
 		_focus_rom->sigh(_focus_handler);
 		_handle_focus();
+	}
+
+	bool const display_rom = (config.attribute_value("display", String<16>()) == "rom");
+	if (_display_rom.constructed() != display_rom) {
+		if (display_rom) {
+			_display_rom.construct(_env, "display");
+			_display_rom->sigh(_display_handler);
+		} else
+			_display_rom.destruct();
+		_handle_display();
 	}
 
 	/* disable builtin focus handling when using an external focus policy */

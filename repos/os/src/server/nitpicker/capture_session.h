@@ -110,6 +110,9 @@ class Nitpicker::Capture_session : public Session_object<Capture::Session>
 
 		bool _stopped = false;
 
+		/* the screen is off: black, damage ignored until it is on again */
+		bool _blank = false;
+
 		using Dirty_rect = Genode::Dirty_rect<Rect, Affected_rects::NUM_RECTS>;
 
 		Dirty_rect _dirty_rect { };
@@ -165,7 +168,25 @@ class Nitpicker::Capture_session : public Session_object<Capture::Session>
 
 		void mark_as_damaged(Rect rect)
 		{
-			_dirty_rect.mark_as_dirty(Rect::intersect(rect, bounding_box()));
+			if (!_blank)
+				_dirty_rect.mark_as_dirty(Rect::intersect(rect, bounding_box()));
+		}
+
+		/**
+		 * Show black instead of the views, or the views again
+		 *
+		 * Either way the whole screen is captured once more. While blank,
+		 * damage is ignored, so a client stops capturing after the black
+		 * frame.
+		 */
+		void blank(bool blank)
+		{
+			if (blank == _blank)
+				return;
+
+			_blank = blank;
+			_dirty_rect.mark_as_dirty(bounding_box());
+			_wakeup_if_needed();
 		}
 
 		void process_damage() { _wakeup_if_needed(); }
@@ -242,7 +263,8 @@ class Nitpicker::Capture_session : public Session_object<Capture::Session>
 			_handler.capture_buffer_size_changed();
 
 			/* report complete buffer as dirty on next call of 'capture_at' */
-			mark_as_damaged({ _anchor_point(), attr.px });
+			_dirty_rect.mark_as_dirty(Rect::intersect({ _anchor_point(), attr.px },
+			                                          bounding_box()));
 
 			return result;
 		}
@@ -281,7 +303,10 @@ class Nitpicker::Capture_session : public Session_object<Capture::Session>
 			unsigned i = 0;
 			_dirty_rect.flush([&] (Rect const &rect) {
 
-				_view_stack.draw(canvas, rect);
+				if (_blank)
+					canvas.draw_box(rect, Color::rgb(0, 0, 0));
+				else
+					_view_stack.draw(canvas, rect);
 
 				if (i < Affected_rects::NUM_RECTS) {
 					Rect const translated(rect.p1() - anchor, rect.area);

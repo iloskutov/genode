@@ -254,6 +254,36 @@ void Vcpu::exception(Genode::Cpu_state&)
 			return true;
 		};
 
+		/*
+		 * A read of CTR_EL0, trapped with the cache ID registers (TID2),
+		 * is answered here with the host's value, as the VMM did: user
+		 * space reads it for each cache maintenance (Android: about a
+		 * quarter of all exits at start-up). False if the trap is another.
+		 */
+		auto ctr_el0 = [&]
+		{
+			enum : Genode::uint64_t {
+				EC_SHIFT = 26, EC_MASK = 0x3f, EC_SYSREG = 0x18,
+				ISS_READ = 1, RT_SHIFT = 5, RT_MASK = 0x1f,
+
+				/* op0, op2, op1, CRn, CRm of the ISS, CTR_EL0: 3, 1, 3, 0, 0 */
+				ENCODING_MASK = 0x3ffc1e, CTR_EL0 = 0x32c000 };
+
+			Genode::uint64_t const esr = state.esr_el2;
+			if (((esr >> EC_SHIFT) & EC_MASK) != EC_SYSREG
+			 || (esr & ENCODING_MASK) != CTR_EL0 || !(esr & ISS_READ))
+				return false;
+
+			unsigned const rt = unsigned((esr >> RT_SHIFT) & RT_MASK);
+			if (rt < 31)
+				state.r[rt] = Cpu::Ctr_el0::read();
+			state.ip += 4;
+
+			/* the VMM does not see the trap, an interrupt exit for it */
+			state.exception_type = Cpu::IRQ_LEVEL_EL0;
+			return true;
+		};
+
 		switch (state.exception_type) {
 		case Cpu::IRQ_LEVEL_EL0: [[fallthrough]];
 		case Cpu::IRQ_LEVEL_EL1: [[fallthrough]];
@@ -263,7 +293,7 @@ void Vcpu::exception(Genode::Cpu_state&)
 			break;
 		case Cpu::SYNC_LEVEL_EL0: [[fallthrough]];
 		case Cpu::SYNC_LEVEL_EL1:
-			if (wfi())
+			if (wfi() || ctr_el0())
 				break;
 			pause();
 			_context.submit(1);

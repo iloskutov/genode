@@ -134,7 +134,9 @@ class Virtio_input::Driver
 		Virtio::Device         &_device;
 		Event                   _last_sent_key_event { 0, 0, 0 };
 		Input::Relative_motion  _rel_motion { 0, 0 };
-		Input::Absolute_motion  _abs_motion { -1, -1 };
+		/* last position: a frame reports only the axes that changed */
+		Input::Absolute_motion  _abs_motion { 0, 0 };
+		bool                    _abs_changed = false;
 		Abs_config              _abs_config { { 0, 0 }, { 0, 0 }, 0, 0 };
 		Signal_handler<Driver>  _irq_handler {_env.ep(), *this, &Driver::_handle_irq};
 		Events_virtqueue        _events_vq { _dma, QUEUE_SIZE, QUEUE_ELM_SIZE };
@@ -152,9 +154,9 @@ class Virtio_input::Driver
 						_rel_motion = Input::Relative_motion{0, 0};
 					}
 
-					if (_abs_motion.x >= 0 || _abs_motion.y >= 0) {
+					if (_abs_changed) {
 						batch.submit(_abs_motion);
-						_abs_motion = Input::Absolute_motion{-1, -1};
+						_abs_changed = false;
 					}
 
 					break;
@@ -210,11 +212,11 @@ class Virtio_input::Driver
 					switch (evt.code) {
 						case Event::Code::Abs_x:
 							_abs_motion.x = (_abs_config.width * evt.value / _abs_config.x.max);
-							_abs_motion.y = max(0, _abs_motion.y);
+							_abs_changed  = true;
 							break;
 						case Event::Code::Abs_y:
-							_abs_motion.x = max(0, _abs_motion.x);
 							_abs_motion.y = (_abs_config.height * evt.value / _abs_config.y.max);
+							_abs_changed  = true;
 							break;
 						default:
 							warning("Unhandled absolute event code: ", Hex(evt.code));

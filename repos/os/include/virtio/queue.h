@@ -16,6 +16,7 @@
 
 #include <dma_session/buffer.h>
 #include <base/stdint.h>
+#include <cpu/memory_barrier.h>
 #include <util/misc_math.h>
 
 namespace Virtio
@@ -267,6 +268,17 @@ class Virtio::Queue
 		static Used *_init_used(uint8_t *base_addr, uint16_t queue_size) {
 			return (Used *)(base_addr + align_natural(_desc_size(queue_size) + _avail_size(queue_size))); }
 
+		/*
+		 * Give a buffer of a device-writeable queue back to the device, at
+		 * the next entry of the available ring
+		 */
+		void _repost(uint16_t const idx)
+		{
+			_avail->ring[_avail->idx % _queue_size] = idx;
+			Genode::memory_barrier();
+			_avail->idx = _avail->idx + 1;
+		}
+
 		void _fill_descriptor_table()
 		{
 			if (!TRAITS::device_write_only)
@@ -277,8 +289,7 @@ class Virtio::Queue
 			 * all the descriptors to the available ring. The device will then use them
 			 * whenever it wants to send us some data.
 			 */
-			while (_descriptors.available_capacity() > 0) {
-				auto const idx = _descriptors.reserve();
+			for (uint16_t idx = 0; idx < _queue_size; idx++) {
 				auto &desc = _descriptors.get(idx);
 				auto const buffer = _buffers.get(idx);
 
@@ -394,7 +405,15 @@ class Virtio::Queue
 
 		Queue_description const description() const { return _description; }
 
-		bool has_used_buffers() const { return _last_used_idx != _used->idx; }
+		bool has_used_buffers() const
+		{
+			if (_last_used_idx == _used->idx)
+				return false;
+
+			/* the used ring and the buffers only after the device's index */
+			Genode::memory_barrier();
+			return true;
+		}
 
 		void ack_all_transfers()
 		{
@@ -445,9 +464,10 @@ class Virtio::Queue
 			size_t const data_size = len - sizeof(Header_type);
 
 			_last_used_idx += 1;
-			_avail->idx = _last_used_idx - 1;
 
 			fn(header, data, data_size);
+
+			_repost(buffer_idx);
 		}
 
 		Header_type read_data()
@@ -461,12 +481,12 @@ class Virtio::Queue
 			auto const buffer_idx = (uint16_t)(_used->ring[used_idx].id % _queue_size);
 
 			auto const buffer = _buffers.get(buffer_idx);
-			char const *desc_data = (char *)buffer.local_addr;
+			Header_type const header = *((Header_type *)(buffer.local_addr));
 
 			_last_used_idx += 1;
-			_avail->idx = _last_used_idx - 1;
+			_repost(buffer_idx);
 
-			return *((Header_type *)(desc_data));
+			return header;
 		}
 
 		template <typename REPLY_TYPE>

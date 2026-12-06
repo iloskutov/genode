@@ -73,6 +73,11 @@ class Kernel::Vcpu : private Kernel::Object, public Cpu_context
 			_scheduled = INACTIVE;
 		}
 
+		/*
+		 * Send the SGIs of a write of the guest to ICC_SGI1R_EL1 (ARMv8)
+		 */
+		void _send_sgis(Genode::uint64_t sgi1r);
+
 		friend class Thread;
 
 	public:

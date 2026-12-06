@@ -15,6 +15,7 @@
 #define _CORE__SPEC__ARM__VIRTUALIZATION__BOARD_H_
 
 #include <base/ram_allocator.h>
+#include <util/list.h>
 
 /* core includes */
 #include <kernel/configuration.h>
@@ -97,6 +98,17 @@ struct Board::Vcpu_context
 		void timeout_triggered() override;
 	};
 
+	/*
+	 * The SGIs a vCPU sends to the vCPUs of its VM go from the kernel to
+	 * the kernel, without the VMM (ARMv8 only): all vCPUs in a list of the
+	 * kernel, with the SGIs pending for each, set by any CPU
+	 */
+	struct Sgis : Genode::List<Sgis>::Element
+	{
+		Kernel::Vcpu *vcpu    { nullptr };
+		unsigned      pending { 0 };       /* a bit per SGI, atomic */
+	};
+
 	Vcpu_context(Kernel::Cpu &cpu)
 	: maintainance_irq(cpu), vtimer_irq(cpu) {}
 
@@ -104,6 +116,7 @@ struct Board::Vcpu_context
 	Maintainance_irq maintainance_irq;
 	Virtual_timer_irq    vtimer_irq;
 	Wfi                  wfi {};
+	Sgis                 sgis {};
 };
 
 

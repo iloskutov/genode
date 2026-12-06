@@ -131,6 +131,68 @@ static void end_wfi(Board::Vcpu_context::Wfi &w)
 }
 
 
+/*
+ * All vCPUs of the kernel, for the SGIs between the vCPUs of a VM
+ */
+static Genode::List<Board::Vcpu_context::Sgis> &vcpus()
+{
+	static Genode::List<Board::Vcpu_context::Sgis> list { };
+	return list;
+}
+
+
+/*
+ * The SGIs pending for a vCPU into the kernel's list registers for SGIs,
+ * on its CPU right before it runs, outside of the kernel's lock: other
+ * CPUs may add pending SGIs meanwhile, then they kick this CPU.
+ *
+ * A list register the guest ended is free again. An SGI still in a list
+ * register stays pending until the guest ended it: no list register holds
+ * an SGI twice. Only with SGIs left over, the list registers ask for the
+ * maintenance interrupt at the guest's end of one.
+ */
+static void insert_sgis(Board::Vcpu_context &c)
+{
+	enum : Genode::uint64_t {
+		LR_STATE = 3ULL << 62, LR_PENDING = 1ULL << 62, LR_GROUP1 = 1ULL << 60,
+		LR_EOI = 1ULL << 41, LR_INTID = 0xf };
+
+	unsigned pending = __atomic_exchange_n(&c.sgis.pending, 0u, __ATOMIC_ACQUIRE);
+	unsigned in_lr   = 0;
+
+	for (Genode::uint64_t &lr : c.ic_context.lr_sgi) {
+		if (!(lr & LR_STATE)) {
+			lr = 0;
+			continue;
+		}
+		unsigned const sgi = 1u << (lr & LR_INTID);
+
+		/* sent again while still pending: one interrupt, as with the GIC */
+		if ((lr & LR_STATE) == LR_PENDING)
+			pending &= ~sgi;
+		in_lr |= sgi;
+	}
+
+	for (Genode::uint64_t &lr : c.ic_context.lr_sgi) {
+		unsigned const free = pending & ~in_lr;
+		if (lr || !free)
+			continue;
+
+		unsigned const intid = unsigned(__builtin_ctz(free));
+		lr       = intid | LR_GROUP1 | LR_PENDING;
+		pending &= ~(1u << intid);
+		in_lr   |=   1u << intid;
+	}
+
+	for (Genode::uint64_t &lr : c.ic_context.lr_sgi)
+		if (lr)
+			lr = pending ? (lr | LR_EOI) : (lr & ~LR_EOI);
+
+	if (pending)
+		__atomic_fetch_or(&c.sgis.pending, pending, __ATOMIC_RELEASE);
+}
+
+
 void Board::Vcpu_context::Wfi::timeout_triggered()
 {
 	if (!waiting)
@@ -162,6 +224,8 @@ Vcpu::Vcpu(Cpu                    &cpu,
 {
 	_vcpu_context.wfi.vcpu  = this;
 	_vcpu_context.wfi.timer = &cpu.timer();
+	_vcpu_context.sgis.vcpu = this;
+	vcpus().insert(&_vcpu_context.sgis);
 
 	state.with_state([&] (auto &state) {
 		state.id_aa64isar0_el1 = Cpu::Id_aa64isar0_el1::read();
@@ -208,6 +272,7 @@ Vcpu::Vcpu(Cpu                    &cpu,
 Vcpu::~Vcpu()
 {
 	_vcpu_context.wfi.timer->discard_timeout(_vcpu_context.wfi);
+	vcpus().remove(&_vcpu_context.sgis);
 
 	_id.id.with_result([&] (auto const id) {
 		Cpu::Vttbr_el2::access_t vttbr_el2 =
@@ -251,7 +316,8 @@ void Vcpu::exception(Genode::Cpu_state&)
 
 			/* an interrupt pending in a list register ends a WFI at once */
 			auto const &ic = _vcpu_context.ic_context;
-			if ((ic.lr | ic.lr_timer) & LR_PENDING)
+			if ((ic.lr | ic.lr_timer | ic.lr_sgi[0] | ic.lr_sgi[1]) & LR_PENDING
+			 || __atomic_load_n(&_vcpu_context.sgis.pending, __ATOMIC_ACQUIRE))
 				return true;
 
 			Board::Vcpu_context::Wfi &w = _vcpu_context.wfi;
@@ -306,6 +372,33 @@ void Vcpu::exception(Genode::Cpu_state&)
 			return true;
 		};
 
+		/*
+		 * A write of ICC_SGI1R_EL1, the guest's SGI to its vCPUs, goes to
+		 * them from here, without the VMM. False if the trap is another.
+		 */
+		auto sgi = [&]
+		{
+			enum : Genode::uint64_t {
+				EC_SHIFT = 26, EC_MASK = 0x3f, EC_SYSREG = 0x18,
+				ISS_READ = 1, RT_SHIFT = 5, RT_MASK = 0x1f,
+
+				/* op0, op2, op1, CRn, CRm of the ISS, ICC_SGI1R_EL1: 3, 5, 0, 12, 11 */
+				ENCODING_MASK = 0x3ffc1e, ICC_SGI1R_EL1 = 0x3a3016 };
+
+			Genode::uint64_t const esr = state.esr_el2;
+			if (((esr >> EC_SHIFT) & EC_MASK) != EC_SYSREG
+			 || (esr & ENCODING_MASK) != ICC_SGI1R_EL1 || (esr & ISS_READ))
+				return false;
+
+			unsigned const rt = unsigned((esr >> RT_SHIFT) & RT_MASK);
+			_send_sgis(rt < 31 ? state.r[rt] : 0);
+			state.ip += 4;
+
+			/* the VMM does not see the trap, an interrupt exit for it */
+			state.exception_type = Cpu::IRQ_LEVEL_EL0;
+			return true;
+		};
+
 		switch (state.exception_type) {
 		case Cpu::IRQ_LEVEL_EL0: [[fallthrough]];
 		case Cpu::IRQ_LEVEL_EL1: [[fallthrough]];
@@ -315,7 +408,7 @@ void Vcpu::exception(Genode::Cpu_state&)
 			break;
 		case Cpu::SYNC_LEVEL_EL0: [[fallthrough]];
 		case Cpu::SYNC_LEVEL_EL1:
-			if (wfi() || ctr_el0())
+			if (wfi() || ctr_el0() || sgi())
 				break;
 			pause();
 			_context.submit(1);
@@ -355,6 +448,7 @@ void Vcpu::load()
 
 		_cpu().pic().insert_virtual_irq(_vcpu_context.ic_context,
 		                                state.irqs.virtual_irq);
+		insert_sgis(_vcpu_context);
 
 		/*
 		 * the following values have to be enforced by the hypervisor
@@ -399,6 +493,52 @@ void Vcpu::pause()
 	/* the VMM handles the vCPU now: no timer of its WFI may run it */
 	end_wfi(_vcpu_context.wfi);
 	_pause_vcpu();
+}
+
+
+void Vcpu::_send_sgis(Genode::uint64_t const sgi1r)
+{
+	using Genode::uint64_t;
+
+	unsigned const intid = unsigned(sgi1r >> 24) & 0xf;
+	unsigned const list  = unsigned(sgi1r) & 0xffff;
+	unsigned const rs    = unsigned(sgi1r >> 44) & 0xf;
+	bool     const all   = (sgi1r >> 40) & 1; /* IRM: all but the sender */
+
+	/* Aff3, Aff2, Aff1 of the targets, at their place in the MPIDR */
+	uint64_t const aff   = ((sgi1r >> 16) & 0xff) <<  8
+	                     | ((sgi1r >> 32) & 0xff) << 16
+	                     | ((sgi1r >> 48) & 0xff) << 32;
+
+	for (Board::Vcpu_context::Sgis *s = vcpus().first(); s; s = s->next()) {
+
+		Vcpu &vcpu = *s->vcpu;
+		if (vcpu._id.table != _id.table)
+			continue;
+
+		bool target = all && &vcpu != this;
+		if (!all)
+			vcpu._state.with_state([&] (auto &state) {
+				uint64_t const mpidr = state.vmpidr_el2;
+				unsigned const aff0  = unsigned(mpidr) & 0xff;
+				target = (mpidr & 0xff00ffff00ULL) == aff
+				      && (aff0 >> 4) == rs && ((list >> (aff0 & 0xf)) & 1); });
+		if (!target)
+			continue;
+
+		__atomic_fetch_or(&s->pending, 1u << intid, __ATOMIC_RELEASE);
+
+		/*
+		 * The target takes it at its next run: a vCPU that runs on another
+		 * CPU leaves the guest for it, one waiting in WFI runs. One paused
+		 * by its VMM takes it when the VMM runs it again.
+		 */
+		if (vcpu._scheduled == ACTIVE) {
+			if (vcpu._cpu().id() != Cpu::executing_id())
+				vcpu._cpu().trigger_ip_interrupt();
+		} else if (vcpu._vcpu_context.wfi.waiting)
+			vcpu.run();
+	}
 }
 
 

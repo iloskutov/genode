@@ -152,10 +152,13 @@ _to_vm:
 	ldr x0, [sp]
 
 	ldp x1, x4, [x0], #2*8  /* lr0, lr1   */
+	ldp x5, x6, [x0], #2*8  /* lr2, lr3   */
 	ldp w2, w3, [x0]        /* apr, vmcr  */
 
 	msr S3_4_C12_C12_0, x1
 	msr S3_4_C12_C12_1, x4
+	msr S3_4_C12_C12_2, x5
+	msr S3_4_C12_C12_3, x6
 	msr S3_4_C12_C9_0,  x2
 	msr S3_4_C12_C11_7, x3
 
@@ -339,8 +342,11 @@ _from_vm:
 	mrs x14, S3_4_C12_C11_3
 	mrs x15, S3_4_C12_C11_5
 	mrs x16, S3_4_C12_C12_1
+	mrs x17, S3_4_C12_C12_2
+	mrs x18, S3_4_C12_C12_3
 
 	stp x10, x16, [x29], #2*8  /* lr0, lr1   */
+	stp x17, x18, [x29], #2*8  /* lr2, lr3   */
 	stp w11, w12, [x29], #2*4  /* apr, vmcr  */
 	stp w13, w14, [x29], #2*4  /* misr, eisr */
 	str w15,      [x29]        /* elrsr      */

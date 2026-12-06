@@ -204,6 +204,34 @@ void View_stack::draw_rec(Canvas_base &canvas, Font const &font,
 }
 
 
+void View_stack::mark_shown_rec(View const *view, Rect rect) const
+{
+	Rect clipped;
+
+	/* find next view that intersects with the current clipping rectangle */
+	for ( ; view && !(clipped = Rect::intersect(_outline(*view), rect)).valid(); )
+		view = _next_view(*view);
+
+	if (!view) return;
+
+	view->owner().mark_shown();
+
+	View const *next = _next_view(*view);
+	if (!next) return;
+
+	/* the view covers what is below, unless it is transparent */
+	if (view->uses_alpha())
+		mark_shown_rec(next, clipped);
+
+	Rect::Cut_remainder const r = rect.cut(clipped);
+
+	if (r.top.valid())    mark_shown_rec(next, r.top);
+	if (r.left.valid())   mark_shown_rec(next, r.left);
+	if (r.right.valid())  mark_shown_rec(next, r.right);
+	if (r.bottom.valid()) mark_shown_rec(next, r.bottom);
+}
+
+
 void View_stack::refresh_view(View &view, Rect const rect)
 {
 	/* rectangle constrained to view geometry */

@@ -124,6 +124,20 @@ class Nitpicker::View_stack
 		}
 
 		/**
+		 * Call 'mark_shown' of the owners of views with a pixel in the area
+		 * (recursively, like 'draw_rec')
+		 */
+		void mark_shown_rec(View const *, Rect) const;
+
+		/**
+		 * Call 'mark_shown' of each owner with a pixel on screen
+		 */
+		void mark_shown() const
+		{
+			mark_shown_rec(_first_view(), _bounding_box);
+		}
+
+		/**
 		 * Trigger redraw of the whole view stack
 		 */
 		void update_all_views()

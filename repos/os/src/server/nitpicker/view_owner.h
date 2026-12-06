@@ -44,6 +44,11 @@ struct Nitpicker::View_owner : Interface
 
 	virtual bool visible() const { return true; }
 
+	/**
+	 * Called for an owner with a pixel on screen, see 'View_stack::mark_shown'
+	 */
+	virtual void mark_shown() { }
+
 	virtual bool label_visible() const { return false; }
 
 	virtual bool has_same_domain(View_owner const *) const { return false; }

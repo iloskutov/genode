@@ -112,6 +112,8 @@ class Nitpicker::Gui_session : public  Session_object<Gui::Session>,
 
 		bool _visible = true;
 
+		bool _shown = false;   /* a view has a pixel on screen */
+
 		Sliced_heap _session_alloc;
 
 		Framebuffer::Session_component _framebuffer_session_component;
@@ -281,6 +283,8 @@ class Nitpicker::Gui_session : public  Session_object<Gui::Session>,
 
 		bool visible() const override { return _visible; }
 
+		void mark_shown() override { _shown = true; }
+
 		bool label_visible() const override
 		{
 			return !_domain || _domain->label_visible();
@@ -391,6 +395,16 @@ class Nitpicker::Gui_session : public  Session_object<Gui::Session>,
 		void submit_sync()
 		{
 			_framebuffer_session_component.submit_sync();
+		}
+
+		/**
+		 * Return whether a view was marked as shown, and reset the mark
+		 */
+		bool take_shown()
+		{
+			bool const shown = _shown;
+			_shown = false;
+			return shown;
 		}
 
 		void forget(Gui_session &session)

@@ -454,6 +454,20 @@ struct Nitpicker::Main : Focus_updater, Hover_updater,
 
 	Ticks _now() { return { .ms = _timer.curr_time().trunc_to_plain_ms().value }; }
 
+	/**
+	 * Deliver the sync signal to the sessions with a pixel on screen
+	 *
+	 * A session whose views are hidden or covered is not asked to draw.
+	 */
+	void _submit_sync()
+	{
+		_view_stack.mark_shown();
+
+		for (Gui_session *s = _session_list.first(); s; s = s->next())
+			if (s->take_shown())
+				s->submit_sync();
+	}
+
 	struct Input_connection : Noncopyable
 	{
 		Env  &_env;
@@ -532,9 +546,7 @@ struct Nitpicker::Main : Focus_updater, Hover_updater,
 			_dirty_rect.flush([&] (Rect const &rect) {
 				_fb.refresh(rect); });
 
-			/* deliver framebuffer synchronization events */
-			for (Gui_session *s = _main._session_list.first(); s; s = s->next())
-				s->submit_sync();
+			_main._submit_sync();
 
 			if (any_pixels_refreshed)
 				_previous_sync = _main._now();
@@ -757,9 +769,7 @@ struct Nitpicker::Main : Focus_updater, Hover_updater,
 	 */
 	void capture_requested(Capture_session::Label const &) override
 	{
-		/* deliver video-sync events */
-		for (Gui_session *s = _session_list.first(); s; s = s->next())
-			s->submit_sync();
+		_submit_sync();
 	}
 
 	Pointer _any_visible_pointer_position()

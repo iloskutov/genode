@@ -213,14 +213,30 @@ class Core::Vm_session_component
 		Phys_allocated<TABLE> _table { _mapped_ram };
 		Page_table_allocator  _table_alloc { _mapped_ram, _heap };
 
+		/*
+		 * The VM ID is free again once the session is gone: after the
+		 * detach of all guest memory, which flushes the ID's TLB entries
+		 */
+		struct Vmid
+		{
+			Vmid_allocator &alloc;
+
+			Kernel::Vcpu::Identity::Id const id { alloc.alloc() };
+
+			~Vmid()
+			{
+				id.with_result([&] (addr_t id) { alloc.free(id); },
+				               [] (auto) { });
+			}
+		} _vmid { _id_alloc };
+
+		Kernel::Vcpu::Identity _id { _vmid.id, (void *)_table.phys_addr() };
+
 		Guest_memory _memory { _ep, *this, _ram, _local_rm };
 
 		Registry<Registered<Vcpu>> _vcpus { };
 
 		Registry<Revoke>::Element _elem;
-
-		Kernel::Vcpu::Identity _id { _id_alloc.alloc(),
-		                             (void *)_table.phys_addr() };
 
 		Trace::Control_area     _trace_control_area;
 		Trace::Source_registry &_trace_sources;

@@ -38,9 +38,11 @@ void Cpu::Context::print(Output &output) const
 }
 
 
-/* exception_vector.s reserves and walks exactly this many bytes */
-static_assert(sizeof(Cpu::Context) == 0x340,
+/* exception_vector.s reserves this many bytes and walks the frame */
+static_assert(sizeof(Cpu::Context) == 0x350,
               "CPU context layout no longer matches exception_vector.s");
+static_assert(sizeof(Cpu_state) + 4*8 == Cpu::Context::FRAME_SIZE,
+              "kernel-entry frame no longer matches exception_vector.s");
 
 
 Cpu::Context::Context(bool privileged, Cpu &)

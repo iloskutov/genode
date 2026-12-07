@@ -22,6 +22,7 @@
 #include <kernel/main.h>
 
 #include <spec/arm_v8/hypervisor.h>
+#include <spec/arm_v8/kernel/fpu_owner.h>
 
 using Genode::addr_t;
 using Kernel::Cpu;
@@ -50,7 +51,7 @@ static Genode::Vcpu_state & host_context(Cpu &cpu)
 		c.sctlr_el1 = Cpu::Sctlr_el1::read();
 		c.actlr_el1 = Cpu::Actlr_el1::read();
 		c.vbar_el1  = Cpu::Vbar_el1::read();
-		c.cpacr_el1 = Cpu::Cpacr_el1::read();
+		c.cpacr_el1 = 0; /* FP access traps within the kernel */
 		c.ttbr0_el1 = Cpu::Ttbr0_el1::read();
 		c.ttbr1_el1 = Cpu::Ttbr1_el1::read();
 		c.tcr_el1   = Cpu::Tcr_el1::read();
@@ -494,6 +495,15 @@ void Vcpu::load()
 		 * its ASID reused by another PD
 		 */
 		host_context(_cpu()).ttbr0_el1 = Cpu::Ttbr0_el1::read();
+
+		/*
+		 * The world switch overwrites the FP registers, the last thread's
+		 * state is saved already. The kernel finds its FP owner by
+		 * TPIDR_EL1 again after the exit.
+		 */
+		Kernel::Fpu_owner &fpu_owner = Kernel::Fpu_owner::of(_cpu());
+		fpu_owner.drop();
+		host_context(_cpu()).tpidr_el1 = (addr_t)&fpu_owner;
 
 		_id.id.with_result([&] (auto const id) {
 			Cpu::Vttbr_el2::Asid::set(vttbr_el2, id);

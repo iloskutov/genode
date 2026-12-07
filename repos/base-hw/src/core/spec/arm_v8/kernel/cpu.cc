@@ -14,6 +14,7 @@
 /* core includes */
 #include <kernel/cpu.h>
 #include <hw/memory_consts.h>
+#include <spec/arm_v8/kernel/fpu_owner.h>
 #include <spec/arm_v8/kernel/id_registers.h>
 
 
@@ -25,6 +26,7 @@ void Kernel::Cpu::_arch_init()
 {
 	/* each CPU on its own, one at a time */
 	Id_registers::add_executing_cpu();
+	Fpu_owner::init(*this);
 
 	/* enable timer interrupt */
 	_pic.unmask(_timer.interrupt_id(), id());

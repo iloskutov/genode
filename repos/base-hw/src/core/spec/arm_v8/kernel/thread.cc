@@ -18,11 +18,60 @@
 #include <hw/memory_map.h>
 
 /* base-hw core includes */
+#include <spec/arm_v8/kernel/fpu_owner.h>
 #include <spec/arm_v8/kernel/id_registers.h>
 
 extern "C" void kernel_to_user_context_switch(void *, void *);
+extern "C" void kernel_fpu_save(Board::Cpu::Context::Fpu &);
+extern "C" void kernel_fpu_load(Board::Cpu::Context::Fpu &);
 
 using namespace Kernel;
+
+
+static Fpu_owner fpu_owners[Board::NR_OF_CPUS];
+
+
+Fpu_owner &Fpu_owner::of(Cpu &cpu) { return fpu_owners[cpu.id().value]; }
+
+
+void Fpu_owner::init(Cpu &cpu)
+{
+	Fpu_owner &owner = of(cpu);
+	owner.id = cpu.id().value;
+	asm volatile ("msr tpidr_el1, %0" :: "r" (&owner));
+}
+
+
+void Fpu_owner::save(Fpu &f)
+{
+	if (holds(f))
+		kernel_fpu_save(f);
+}
+
+
+void Fpu_owner::load(Fpu &f)
+{
+	if (holds(f))
+		return;
+
+	f.cpu = id;
+	__atomic_store_n(&fpu, &f, __ATOMIC_RELAXED);
+	kernel_fpu_load(f);
+}
+
+
+void Fpu_owner::forget(Fpu &f)
+{
+	/* another CPU may load a state of its own meanwhile, outside the lock */
+	for (Fpu_owner &owner : fpu_owners) {
+		Fpu *expected = &f;
+		__atomic_compare_exchange_n(&owner.fpu, &expected, nullptr, false,
+		                            __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+	}
+}
+
+
+Board::Cpu::Context::~Context() { Fpu_owner::forget(fpu); }
 
 
 void Thread::Syscall_arguments::_register(unsigned idx, Call_arg arg) {
@@ -156,12 +205,20 @@ bool Kernel::Pd::invalidate_tlb(Cpu &cpu, addr_t addr, size_t size)
 
 void Thread::save(Cpu_state &state)
 {
-	_save(state);
+	/* the idle thread starts anew each time and uses no FP registers */
+	if (this == &_cpu().idle_thread())
+		return;
+
+	Genode::memcpy(&*regs, &state, Board::Cpu::Context::FRAME_SIZE);
+	Fpu_owner::executing().save(regs->fpu);
 }
 
 
 void Thread::load(Cpu_state &state)
 {
+	if (this != &_cpu().idle_thread())
+		Fpu_owner::of(_cpu()).load(regs->fpu);
+
 	kernel_to_user_context_switch((&state), (void*)_cpu().stack_start());
 }
 

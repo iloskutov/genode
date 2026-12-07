@@ -72,15 +72,29 @@ struct Board::Cpu : Hw::Arm_64_cpu
 		uint64_t  mdscr_el1 { };
 		uint64_t  exception_type { RESET };
 
-		/* SIMD & FP registers */
-		uint64_t  fpsr { };
-		uint128_t q[32];
-		uint64_t  fpcr { };
-
 		/* user thread pointer, e.g., bionic's TLS slots and canary */
 		uint64_t  tpidr_el0 { };
 
+		/*
+		 * SIMD & FP registers, not part of a kernel entry's frame: the
+		 * kernel moves them on a switch between threads only (see
+		 * 'Kernel::Fpu_owner')
+		 */
+		struct alignas(16) Fpu
+		{
+			uint128_t q[32] { };
+			uint64_t  fpsr  { };
+			uint64_t  fpcr  { };
+
+			/* CPU whose registers held this state last */
+			unsigned cpu { ~0u };
+		} fpu { };
+
+		/* bytes of a kernel entry's frame: up to 'fpu' */
+		static constexpr size_t FRAME_SIZE = 0x130;
+
 		Context(bool privileged, Cpu &);
+		~Context();
 
 		void print(Output &output) const;
 

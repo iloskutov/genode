@@ -29,5 +29,8 @@ vpath pd_session_support.cc    $(dir $(PD_SESSION_SUPPORT_CC_PATH))
 
 ARCH_WIDTH_PATH := spec/64bit
 
+# keep the kernel's own code off the SIMD & FP registers (no FP traps)
+CC_OPT += -mgeneral-regs-only
+
 # include less specific configuration
 include $(call select_from_repositories,lib/mk/core-hw.inc)

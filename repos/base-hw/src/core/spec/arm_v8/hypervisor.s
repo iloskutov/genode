@@ -380,6 +380,7 @@ _from_vm:
 	ldp x10, x11, [x30], #2*8     /* ttbr0_el1, ttbr1_el1                */
 	ldp x12, x13, [x30], #2*8     /* tcr_el1, mair_el1                   */
 	ldr      x14, [x30]           /* amair_el1                           */
+	ldr      x15, [x30, #5*8]     /* tpidr_el1, after far, par, tpidr*_el0 */
 
 	msr elr_el2,    x1
 	msr spsr_el2,   x2
@@ -395,6 +396,7 @@ _from_vm:
 	msr tcr_el1,    x12
 	msr mair_el1,   x13
 	msr amair_el1,  x14
+	msr tpidr_el1,  x15
 	mrs x1, mpidr_el1
 	msr vmpidr_el2, x1
 

@@ -136,6 +136,17 @@ class Kernel::Vcpu : private Kernel::Object, public Cpu_context
 		static void syscall_destroy(Core::Kernel_object<Vcpu> &vcpu) {
 			core_call(Core_call_id::VCPU_DESTROY, (Call_arg) &vcpu); }
 
+		/**
+		 * Invalidate the TLB entries of a VM after a change of its
+		 * second-stage translation table
+		 *
+		 * \param id  VM identity
+		 */
+		static void syscall_invalidate_tlb(Identity const &id) {
+			core_call(Core_call_id::VCPU_INVALIDATE_TLB, (Call_arg) &id); }
+
+		static void invalidate_tlb(Identity const &);
+
 		Object &kernel_object() { return _kernel_object; }
 
 

@@ -200,9 +200,17 @@ _to_vm:
 	eret
 
 
+/*
+ * Stage 1 and stage 2 entries of the VMID in x1 on all CPUs, after a change
+ * of the VM's stage-2 table by core
+ */
 _invalidate_tlb:
+	dsb  ishst
 	msr  vttbr_el2, x1
-	tlbi vmalle1is
+	isb
+	tlbi vmalls12e1is
+	dsb  ish
+	isb
 	msr  vttbr_el2, xzr
 	eret
 

@@ -45,6 +45,10 @@ Vcpu::Vcpu(Cpu                    &cpu,
 Vcpu::~Vcpu() {}
 
 
+/* no second-stage translation with TrustZone */
+void Vcpu::invalidate_tlb(Identity const &) { }
+
+
 void Vcpu::exception(Genode::Cpu_state&)
 {
 	_state.with_state([&] (auto &state) {

@@ -24,5 +24,7 @@ capid_t Core_thread::_call_vcpu_create(Core::Kernel_object<Vcpu> &, Call_arg,
 
 void Core_thread::_call_vcpu_destroy(Core::Kernel_object<Vcpu>&) { }
 
+void Core_thread::_call_vcpu_invalidate_tlb(Vcpu::Identity const &) { }
+
 void Thread::_call_vcpu_run(capid_t const) { }
 void Thread::_call_vcpu_pause(capid_t const) { }

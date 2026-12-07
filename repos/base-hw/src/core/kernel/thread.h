@@ -512,6 +512,7 @@ class Kernel::Core_thread : public Kernel::Thread
 		capid_t _call_vcpu_create(C_vcpu &, Call_arg, Board::Vcpu_state &,
 		                          Vcpu::Identity &, capid_t sig_cap);
 		void _call_vcpu_destroy(C_vcpu &);
+		void _call_vcpu_invalidate_tlb(Vcpu::Identity const &);
 
 		capid_t _call_irq_create(C_irq &, unsigned,
 		                         Genode::Irq_session::Trigger,

@@ -274,9 +274,15 @@ Vcpu::~Vcpu()
 	_vcpu_context.wfi.timer->discard_timeout(_vcpu_context.wfi);
 	vcpus().remove(&_vcpu_context.sgis);
 
-	_id.id.with_result([&] (auto const id) {
+	invalidate_tlb(_id);
+}
+
+
+void Vcpu::invalidate_tlb(Identity const &identity)
+{
+	identity.id.with_result([&] (auto const id) {
 		Cpu::Vttbr_el2::access_t vttbr_el2 =
-			Cpu::Vttbr_el2::Ba::masked((Cpu::Vttbr_el2::access_t)_id.table);
+			Cpu::Vttbr_el2::Ba::masked((Cpu::Vttbr_el2::access_t)identity.table);
 		Cpu::Vttbr_el2::Asid::set(vttbr_el2, id);
 		Hypervisor::invalidate_tlb(vttbr_el2);
 	}, [] (auto&) { /* no ID, do nothing */ });

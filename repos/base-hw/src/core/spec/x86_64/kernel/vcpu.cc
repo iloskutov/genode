@@ -59,6 +59,10 @@ Vcpu::~Vcpu()
 }
 
 
+/* not implemented for SVM and VMX: no flush of nested-paging entries */
+void Vcpu::invalidate_tlb(Identity const &) { }
+
+
 void Vcpu::run()
 {
 	if (_cpu().id() != Cpu::executing_id()) {

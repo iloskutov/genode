@@ -1174,6 +1174,11 @@ void Core_thread::_call(Cpu_state &state)
 			_call_vcpu_destroy(*args.read<1, C_vcpu*>());
 			return;
 		}
+	case Core_call_id::VCPU_INVALIDATE_TLB:
+		{
+			_call_vcpu_invalidate_tlb(*args.read<1, Vcpu::Identity*>());
+			return;
+		}
 	default:
 		Thread::_call(state);
 	}

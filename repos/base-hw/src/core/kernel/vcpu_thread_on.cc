@@ -46,6 +46,12 @@ void Kernel::Core_thread::_call_vcpu_destroy(Core::Kernel_object<Vcpu>& to_delet
 }
 
 
+void Kernel::Core_thread::_call_vcpu_invalidate_tlb(Vcpu::Identity const &id)
+{
+	Vcpu::invalidate_tlb(id);
+}
+
+
 void Kernel::Thread::_call_vcpu_run(capid_t const id)
 {
 	_pd.cap_tree().with<Vcpu>(id,

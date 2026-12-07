@@ -73,6 +73,7 @@ namespace Kernel {
 		THREAD_START,
 		VCPU_CREATE,
 		VCPU_DESTROY,
+		VCPU_INVALIDATE_TLB,
 	};
 
 	auto core_call(Core_call_id id, auto &&... args)

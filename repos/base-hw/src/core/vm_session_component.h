@@ -256,6 +256,9 @@ class Core::Vm_session_component
 		{
 			_table.obj([&] (auto &table) {
 				table.remove(vm_addr, size, _table_alloc); });
+
+			/* running vCPUs must not keep the removed translations */
+			Kernel::Vcpu::syscall_invalidate_tlb(_id);
 		}
 
 

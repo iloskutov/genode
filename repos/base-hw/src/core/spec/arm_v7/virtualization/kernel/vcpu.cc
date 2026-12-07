@@ -156,11 +156,14 @@ Kernel::Vcpu::Vcpu(Cpu                    &cpu,
 }
 
 
-Kernel::Vcpu::~Vcpu()
+Kernel::Vcpu::~Vcpu() { invalidate_tlb(_id); }
+
+
+void Kernel::Vcpu::invalidate_tlb(Identity const &identity)
 {
-	_id.id.with_result([&] (auto const id) {
+	identity.id.with_result([&] (auto const id) {
 		Cpu::Ttbr_64bit::access_t vttbr =
-			Cpu::Ttbr_64bit::Ba::masked((Cpu::Ttbr_64bit::access_t)_id.table);
+			Cpu::Ttbr_64bit::Ba::masked((Cpu::Ttbr_64bit::access_t)identity.table);
 		Cpu::Ttbr_64bit::Asid::set(vttbr, id);
 		Hypervisor::invalidate_tlb(vttbr);
 	}, [] (auto&) { /* no ID, do nothing */ });

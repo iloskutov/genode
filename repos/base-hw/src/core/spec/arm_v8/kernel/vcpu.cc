@@ -399,6 +399,29 @@ void Vcpu::exception(Genode::Cpu_state&)
 			return true;
 		};
 
+		/*
+		 * A guest's SMC, trapped (HCR_EL2.TSC) so that it never reaches
+		 * the secure monitor, is answered with SMCCC's NOT_SUPPORTED: the
+		 * guest's PSCI goes over HVC to the VMM. False if the trap is
+		 * another.
+		 */
+		auto smc = [&]
+		{
+			enum : Genode::uint64_t { EC_SHIFT = 26, EC_MASK = 0x3f, EC_SMC64 = 0x17 };
+
+			if (((state.esr_el2 >> EC_SHIFT) & EC_MASK) != EC_SMC64)
+				return false;
+
+			state.r[0] = ~0ULL;
+
+			/* a trapped SMC returns to itself, unlike HVC */
+			state.ip += 4;
+
+			/* the VMM does not see the trap, an interrupt exit for it */
+			state.exception_type = Cpu::IRQ_LEVEL_EL0;
+			return true;
+		};
+
 		switch (state.exception_type) {
 		case Cpu::IRQ_LEVEL_EL0: [[fallthrough]];
 		case Cpu::IRQ_LEVEL_EL1: [[fallthrough]];
@@ -408,7 +431,7 @@ void Vcpu::exception(Genode::Cpu_state&)
 			break;
 		case Cpu::SYNC_LEVEL_EL0: [[fallthrough]];
 		case Cpu::SYNC_LEVEL_EL1:
-			if (wfi() || ctr_el0() || sgi())
+			if (wfi() || ctr_el0() || sgi() || smc())
 				break;
 			pause();
 			_context.submit(1);

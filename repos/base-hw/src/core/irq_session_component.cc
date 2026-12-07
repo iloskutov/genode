@@ -57,7 +57,9 @@ void Irq_session_component::revoke_signal_context(Signal_context_capability cap)
 	if (cap != _sig_cap)
 		return;
 	_sig_cap = Signal_context_capability();
-	if (_kobj.constructed()) _kobj.destruct();
+
+	/* destroyed by the kernel, not by core while the kernel may handle it */
+	if (_kobj.constructed()) Kernel::User_irq::syscall_destroy(_kobj);
 }
 
 

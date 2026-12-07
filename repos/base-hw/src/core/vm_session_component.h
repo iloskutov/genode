@@ -150,7 +150,9 @@ class Core::Vm_session_component
 					return;
 
 				sigh_cap = Signal_context_capability();
-				if (kobj.constructed()) kobj.destruct();
+
+				/* destroyed by the kernel, on the CPU that may run the vCPU */
+				if (kobj.constructed()) Kernel::Vcpu::syscall_destroy(kobj);
 			}
 
 

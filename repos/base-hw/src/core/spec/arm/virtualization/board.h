@@ -22,6 +22,7 @@
 #include <kernel/irq.h>
 #include <kernel/timeout.h>
 #include <core_ram.h>
+#include <vcpu_fpu.h>
 
 /* base-hw internal includes */
 #include <hw/spec/arm/lpae.h>
@@ -117,6 +118,7 @@ struct Board::Vcpu_context
 	Virtual_timer_irq    vtimer_irq;
 	Wfi                  wfi {};
 	Sgis                 sgis {};
+	Vcpu_fpu             fpu {};
 };
 
 

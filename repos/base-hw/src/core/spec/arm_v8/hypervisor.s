@@ -64,26 +64,11 @@ _to_vm:
 
 	add  x0, x0, #2*8 /* skip exception_type and esr_el2 */
 
-	/** FPU register **/
-	ldp  w1,  w2,  [x0], #2*4
-	msr  fpcr, x1
-	msr  fpsr, x2
-	ldp  q0,  q1,  [x0], #2*16
-	ldp  q2,  q3,  [x0], #2*16
-	ldp  q4,  q5,  [x0], #2*16
-	ldp  q6,  q7,  [x0], #2*16
-	ldp  q8,  q9,  [x0], #2*16
-	ldp  q10, q11, [x0], #2*16
-	ldp  q12, q13, [x0], #2*16
-	ldp  q14, q15, [x0], #2*16
-	ldp  q16, q17, [x0], #2*16
-	ldp  q18, q19, [x0], #2*16
-	ldp  q20, q21, [x0], #2*16
-	ldp  q22, q23, [x0], #2*16
-	ldp  q24, q25, [x0], #2*16
-	ldp  q26, q27, [x0], #2*16
-	ldp  q28, q29, [x0], #2*16
-	ldp  q30, q31, [x0], #2*16
+	/*
+	 * FPU registers: the kernel loaded the guest's already, they are not
+	 * part of the world switch (Kernel::Fpu_owner)
+	 */
+	add  x0, x0, #2*4+32*16
 
 	/** system register **/
 	ldp  x1,  x2,  [x0], #2*8  /* elr_el1,   sp_el1          */
@@ -265,26 +250,8 @@ _from_vm:
 	stp  x4, x5, [x0], #2*8 /* esr_el1, pstate         */
 	stp  x1, x6, [x0], #2*8 /* exception_type, esr_el2 */
 
-	/** fpu registers **/
-	mrs  x1, fpcr
-	mrs  x2, fpsr
-	stp  w1,  w2,  [x0], #2*4
-	stp  q0,  q1,  [x0], #32
-	stp  q2,  q3,  [x0], #32
-	stp  q4,  q5,  [x0], #32
-	stp  q6,  q7,  [x0], #32
-	stp  q8,  q9,  [x0], #32
-	stp  q10, q11, [x0], #32
-	stp  q12, q13, [x0], #32
-	stp  q14, q15, [x0], #32
-	stp  q16, q17, [x0], #32
-	stp  q18, q19, [x0], #32
-	stp  q20, q21, [x0], #32
-	stp  q22, q23, [x0], #32
-	stp  q24, q25, [x0], #32
-	stp  q26, q27, [x0], #32
-	stp  q28, q29, [x0], #32
-	stp  q30, q31, [x0], #32
+	/* fpu registers stay with the guest, its vCPU owns them in the kernel */
+	add  x0, x0, #2*4+32*16
 
 	mrs  x3, elr_el1
 	mrs  x4, sp_el1
@@ -371,8 +338,8 @@ _from_vm:
 	ldr  x1,      [x30], #2*8     /* host state ip, skip esr_el1         */
 	ldr  x2,      [x30], #3*8     /* host state pstate,
 	                                 skip exception_type and esr_el2     */
-	ldp  w3,  w4, [x30], #2*4     /* fpcr and fpsr                       */
-	add x30, x30,        #32*16+8 /* skip remaining fpu regs and elr_el1 */
+	add x30, x30,  #2*4+32*16+8   /* skip fpu regs, which the guest keeps,
+	                                 and elr_el1                         */
 	ldr       x5, [x30], #2*8     /* sp_el1                              */
 	ldp  x6,  x7, [x30], #2*8     /* sctlr_el1, actlr_el1                */
 	ldr       x8, [x30], #1*8     /* vbar_el1                            */
@@ -384,8 +351,6 @@ _from_vm:
 
 	msr elr_el2,    x1
 	msr spsr_el2,   x2
-	msr fpcr,       x3
-	msr fpsr,       x4
 	msr sp_el1,     x5
 	msr sctlr_el1,  x6
 	msr actlr_el1,  x7

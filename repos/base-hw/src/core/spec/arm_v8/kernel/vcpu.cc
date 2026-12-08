@@ -46,8 +46,6 @@ static Genode::Vcpu_state & host_context(Cpu &cpu)
 		Cpu::Spsr::I::set(c.pstate, 1);
 		Cpu::Spsr::A::set(c.pstate, 1);
 		Cpu::Spsr::D::set(c.pstate, 1);
-		c.fpcr      = Cpu::Fpcr::read();
-		c.fpsr      = 0;
 		c.sctlr_el1 = Cpu::Sctlr_el1::read();
 		c.actlr_el1 = Cpu::Actlr_el1::read();
 		c.vbar_el1  = Cpu::Vbar_el1::read();
@@ -129,6 +127,43 @@ static void end_wfi(Board::Vcpu_context::Wfi &w)
 
 	w.waiting = false;
 	w.timer->discard_timeout(w);
+}
+
+
+/*
+ * The guest's FP registers into the VMM's state, when the VMM may see it:
+ * saved first if the CPU still holds them, and no CPU holds them afterwards
+ */
+static void fpu_to_state(Board::Vcpu_fpu &f, Genode::Vcpu_state &state)
+{
+	if (f.in_state)
+		return;
+
+	Kernel::Fpu_owner::executing().save(f.regs);
+	Kernel::Fpu_owner::forget(f.regs);
+
+	for (unsigned i = 0; i < 32; i++)
+		state.q[i] = f.regs.q[i];
+	state.fpsr = Genode::uint32_t(f.regs.fpsr);
+	state.fpcr = Genode::uint32_t(f.regs.fpcr);
+	f.in_state = true;
+}
+
+
+/*
+ * The guest's FP registers from the VMM's state, which the VMM may have
+ * changed, before the vCPU runs again
+ */
+static void fpu_from_state(Board::Vcpu_fpu &f, Genode::Vcpu_state const &state)
+{
+	if (!f.in_state)
+		return;
+
+	for (unsigned i = 0; i < 32; i++)
+		f.regs.q[i] = state.q[i];
+	f.regs.fpsr = state.fpsr;
+	f.regs.fpcr = state.fpcr;
+	f.in_state = false;
 }
 
 
@@ -274,6 +309,7 @@ Vcpu::~Vcpu()
 {
 	_vcpu_context.wfi.timer->discard_timeout(_vcpu_context.wfi);
 	vcpus().remove(&_vcpu_context.sgis);
+	Kernel::Fpu_owner::forget(_vcpu_context.fpu.regs);
 
 	invalidate_tlb(_id);
 }
@@ -460,7 +496,11 @@ void Vcpu::exception(Genode::Cpu_state&)
 }
 
 
-void Vcpu::save(Cpu_state &) {}
+void Vcpu::save(Cpu_state &)
+{
+	/* another context takes the CPU and its FP registers */
+	Kernel::Fpu_owner::executing().save(_vcpu_context.fpu.regs);
+}
 
 
 void Vcpu::load(Cpu_state &)
@@ -496,16 +536,18 @@ void Vcpu::load()
 		 */
 		host_context(_cpu()).ttbr0_el1 = Cpu::Ttbr0_el1::read();
 
-		/*
-		 * The world switch overwrites the FP registers, the last thread's
-		 * state is saved already. The kernel finds its FP owner by
-		 * TPIDR_EL1 again after the exit.
-		 */
-		Kernel::Fpu_owner &fpu_owner = Kernel::Fpu_owner::of(_cpu());
-		fpu_owner.drop();
-		host_context(_cpu()).tpidr_el1 = (addr_t)&fpu_owner;
-
 		_id.id.with_result([&] (auto const id) {
+
+			/*
+			 * The world switch leaves the FP registers alone: they hold the
+			 * guest's state from here on, last before the switch, as no
+			 * kernel code may use them afterwards. The kernel finds its FP
+			 * owner by TPIDR_EL1 again after the exit.
+			 */
+			Kernel::Fpu_owner &fpu_owner = Kernel::Fpu_owner::of(_cpu());
+			host_context(_cpu()).tpidr_el1 = (addr_t)&fpu_owner;
+			fpu_owner.load(_vcpu_context.fpu.regs);
+
 			Cpu::Vttbr_el2::Asid::set(vttbr_el2, id);
 			Hypervisor::switch_world(guest, host, ic_context, vttbr_el2);
 		}, [] (auto&) { /* no ID, do nothing */ });
@@ -516,6 +558,9 @@ void Vcpu::load()
 void Vcpu::run()
 {
 	end_wfi(_vcpu_context.wfi);
+
+	_state.with_state([&] (auto &state) {
+		fpu_from_state(_vcpu_context.fpu, state); });
 
 	if (_scheduled != ACTIVE) Cpu_context::_activate();
 	_scheduled = ACTIVE;
@@ -532,6 +577,9 @@ void Vcpu::pause()
 	/* the VMM handles the vCPU now: no timer of its WFI may run it */
 	end_wfi(_vcpu_context.wfi);
 	_pause_vcpu();
+
+	_state.with_state([&] (auto &state) {
+		fpu_to_state(_vcpu_context.fpu, state); });
 }
 
 

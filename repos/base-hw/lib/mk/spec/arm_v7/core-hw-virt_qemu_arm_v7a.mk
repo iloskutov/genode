@@ -1,5 +1,6 @@
 REP_INC_DIR += src/core/board/virt_qemu_arm_v7a
 REP_INC_DIR += src/core/spec/arm/virtualization
+REP_INC_DIR += src/core/spec/arm_v7/virtualization
 
 # add C++ sources
 SRC_CC += kernel/vcpu_thread_on.cc

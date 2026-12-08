@@ -116,6 +116,12 @@ static inline void cache_maintainance(addr_t const  base,
 }
 
 
+void Cpu::tlb_invalidation_complete()
+{
+	asm volatile ("dsb ish" ::: "memory");
+}
+
+
 void Cpu::cache_coherent_region(addr_t const base, size_t const size)
 {
 	memory_barrier();

@@ -188,6 +188,9 @@ bool Kernel::Pd::invalidate_tlb(Cpu &cpu, addr_t addr, size_t size)
 	if (cpu.id() != Cpu::executing_id())
 		return false;
 
+	/* the page-table walks of all CPUs see the changed entries */
+	asm volatile ("dsb ishst" ::: "memory");
+
 	/**
 	 * The kernel part of the address space is mapped as global
 	 * therefore we have to invalidate it differently
@@ -195,22 +198,23 @@ bool Kernel::Pd::invalidate_tlb(Cpu &cpu, addr_t addr, size_t size)
 	if (addr >= Hw::Mm::supervisor_exception_vector().base) {
 		for (addr_t end = addr+size; addr < end; addr += PAGE_SIZE)
 			asm volatile ("tlbi vaae1is, %0" :: "r" (addr >> 12));
-		return false;
-	}
 
 	/**
 	 * Too big mappings will result in long running invalidation loops,
 	 * just invalidate the whole tlb for the ASID then.
 	 */
-	if (size > 8*PAGE_SIZE) {
+	} else if (size > 8*PAGE_SIZE) {
 		asm volatile ("tlbi aside1is, %0"
 					  :: "r" ((uint64_t)mmu_regs.id() << 48));
-		return false;
+
+	} else {
+		for (addr_t end = addr+size; addr < end; addr += PAGE_SIZE)
+			asm volatile ("tlbi vae1is, %0"
+						  :: "r" (addr >> 12 | (uint64_t)mmu_regs.id() << 48));
 	}
 
-	for (addr_t end = addr+size; addr < end; addr += PAGE_SIZE)
-		asm volatile ("tlbi vae1is, %0"
-					  :: "r" (addr >> 12 | (uint64_t)mmu_regs.id() << 48));
+	/* core may reuse the memory once the call returns */
+	Cpu::tlb_invalidation_complete();
 	return false;
 }
 

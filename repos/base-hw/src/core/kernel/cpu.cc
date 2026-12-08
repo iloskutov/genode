@@ -15,6 +15,7 @@
 #include <cpu/consts.h>
 
 /* core includes */
+#include <kernel/crumbs.h>
 #include <kernel/cpu.h>
 #include <kernel/cpu_stats.h>
 #include <kernel/sched_trace.h>
@@ -70,7 +71,9 @@ void Cpu_context::_interrupt()
 
 	/* let the IRQ controller take a pending IRQ for handling, if any */
 	unsigned irq_id;
-	if (cpu.pic().take_request(irq_id))
+	if (cpu.pic().take_request(irq_id)) {
+
+		crumb(Step::IRQ, irq_id);
 
 		/*
 		 * let the CPU of this context handle the IRQ,
@@ -80,6 +83,7 @@ void Cpu_context::_interrupt()
 			cpu._pool.irq_pool().with(irq_id,
 				[] (Irq &irq) { irq.occurred(); },
 				[&] { Genode::raw("Unknown interrupt ", irq_id); });
+	}
 
 	/* let the IRQ controller finish the currently taken IRQ */
 	cpu.pic().finish_request();
@@ -171,6 +175,7 @@ bool Cpu::handle_if_cpu_local_interrupt(unsigned const irq_id)
 
 Cpu::Context_change Cpu::schedule_next_context(Context &former)
 {
+	crumb(Step::SCHEDULE, 0);
 	_scheduler.update();
 
 	bool const idle = (&current_context() == &_idle);

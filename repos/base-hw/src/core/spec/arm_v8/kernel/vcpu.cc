@@ -17,6 +17,7 @@
 
 #include <hw/spec/arm_64/memory_map.h>
 #include <map_local.h>
+#include <kernel/crumbs.h>
 #include <kernel/cpu.h>
 #include <kernel/vcpu.h>
 #include <kernel/main.h>
@@ -102,7 +103,7 @@ void Board::Vcpu_context::Virtual_timer_irq::disable()
 {
 	irq.disable();
 	asm volatile("msr cntv_ctl_el0, xzr");
-	asm volatile("msr cntkctl_el1,  %0" :: "r" (0b11));
+	Cpu::Cntkctl_el1::write(Cpu::host_cntkctl());
 }
 
 
@@ -332,6 +333,8 @@ void Vcpu::exception(Genode::Cpu_state&)
 	Kernel::kernel_counters(_cpu().id().value).vm_exits++;
 
 	_state.with_state([&] (auto &state) {
+
+		crumb(Step::VM_EXIT, state.esr_el2, "vcpu", sched_trace_id);
 
 		/*
 		 * The guest's end of the timer interrupt, the kernel's only: first,

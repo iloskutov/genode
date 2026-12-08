@@ -134,6 +134,27 @@ struct Board::Cpu : Hw::Arm_64_cpu
 	 */
 	static Id executing_id() { return Cpu::current_core_id(); }
 
+	/**
+	 * Value of CNTKCTL_EL1 outside of a VM
+	 *
+	 * User level may read the counters (EL0PCTEN, EL0VCTEN): the physical
+	 * one is the counter of the CPU idle records ('Cpu_control::Cpu_stats').
+	 * The event stream (EVNTEN), at most about 1 kHz, wakes a CPU from WFE,
+	 * so that one that waits for the kernel lock too long notices it.
+	 */
+	static Genode::uint32_t host_cntkctl()
+	{
+		enum : Genode::uint32_t { EL0PCTEN = 1, EL0VCTEN = 2, EVNTEN = 4, EVNTI_SHIFT = 4 };
+
+		/* an event each 2^(evnti + 1) ticks */
+		Genode::uint64_t const ticks_per_ms = Cntfrq::read() / 1000;
+		unsigned evnti = 0;
+		while (evnti < 15 && (2ULL << evnti) < ticks_per_ms)
+			evnti++;
+
+		return EL0PCTEN | EL0VCTEN | EVNTEN | (evnti << EVNTI_SHIFT);
+	}
+
 	static size_t cache_line_size();
 	static void clear_memory_region(addr_t const addr,
 	                                size_t const size,

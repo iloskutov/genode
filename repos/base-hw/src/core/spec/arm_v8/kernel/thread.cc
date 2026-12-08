@@ -11,6 +11,7 @@
  * under the terms of the GNU Affero General Public License version 3.
  */
 
+#include <kernel/crumbs.h>
 #include <kernel/cpu.h>
 #include <kernel/pd.h>
 #include <kernel/thread.h>
@@ -96,6 +97,9 @@ void Thread::exception(Genode::Cpu_state &state)
 	using namespace Genode;
 
 	uint64_t type = static_cast<Board::Cpu::Context&>(state).exception_type;
+
+	crumb(Step::EXCEPTION, (type << 32) | Cpu::Esr::Ec::get(state.esr_el1),
+	      label(), sched_trace_id);
 
 	Genode::Cpu_control::Sched_trace::Counters &counters =
 		kernel_counters(_cpu().id().value);

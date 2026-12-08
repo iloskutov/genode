@@ -20,6 +20,7 @@
 #include <base/internal/crt0.h>
 
 /* core includes */
+#include <kernel/crumbs.h>
 #include <kernel/assert.h>
 #include <hw/memory_map.h>
 #include <kernel/cpu.h>
@@ -455,6 +456,8 @@ void Thread::_call(Cpu_state &state)
 	auto cache_call = [&] (size_t size) {
 		counters.cache_calls++;
 		counters.cache_bytes += size; };
+
+	crumb(Step::SYSCALL, (Genode::uint64_t)args.read<0, Call_id>());
 
 	/* switch over unrestricted kernel calls */
 	switch (args.read<0, Call_id>()) {

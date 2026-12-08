@@ -31,6 +31,13 @@ class Kernel::Mutex
 
 		int volatile _current_cpu { INVALID_CPU_ID };
 
+		/* the CPU that reports a too long wait for the lock */
+		int volatile _reporter { INVALID_CPU_ID };
+
+		void _waited_too_long(int cpu, Genode::uint64_t start, Genode::uint64_t &report);
+		void _end_of_waiting(int cpu, Genode::uint64_t start);
+		bool _wait_with_report(int cpu, Genode::uint64_t start);
+
 		bool _lock();
 		void _unlock();
 

@@ -157,6 +157,17 @@ void Thread::exception(Genode::Cpu_state &state)
 			}
 			break;
 		}
+	case Cpu::SERR_LEVEL_EL0:
+		/*
+		 * An external abort reported asynchronously, typically a bus
+		 * error of a write to a device. Taken from EL0, it belongs to
+		 * the interrupted thread (posted writes complete late, so 'ip'
+		 * is after the access): halt the thread, not the machine.
+		 */
+		counters.exceptions++;
+		_die("SError ESR=", Hex(state.esr_el1), " ip=", (void*)state.ip,
+		     " lr=", (void*)state.r[30], " sp=", (void*)state.sp);
+		return;
 	default:
 		raw("Exception vector: ", (void*)type, " not implemented!");
 	};

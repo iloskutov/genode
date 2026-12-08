@@ -44,11 +44,27 @@ _from_host:
 	beq _invalidate_el2_tlb
 	eret
 
+/*
+ * BOARD_SPECULATIVE_AT: errata of some cores (Cortex-A55 #1530923, A76
+ * #1165522, A57/A72 #1319367): a speculative address translation for EL1
+ * may use a mix of the host's and the guest's state and leave a wrong TLB
+ * entry. While VTTBR_EL2, HCR_EL2 and the EL1 translation registers do not
+ * belong to the same world, TCR_EL1.EPD0/1 disable EL1 walks and
+ * SCTLR_EL1.M stays set, as KVM does.
+ */
 _to_vm:
 	add sp, sp, #-16    /* push arg1/2 (vm/host state to stack */
 	stp x1, x2, [sp]
 	add sp, sp, #-16    /* push arg3 (vm pic state) to stack */
 	str x3, [sp]
+
+.ifdef BOARD_SPECULATIVE_AT
+	mrs  x5, tcr_el1
+	orr  x5, x5, #(1 << 7)   /* EPD0 */
+	orr  x5, x5, #(1 << 23)  /* EPD1 */
+	msr  tcr_el1, x5
+	isb
+.endif
 
 	msr vttbr_el2, x4   /* stage2 table pointer was arg4 */
 	mov x0, x1
@@ -85,7 +101,13 @@ _to_vm:
 	msr  elr_el1,        x1
 	msr  sp_el1,         x2
 	msr  spsr_el1,       x3
+.ifdef BOARD_SPECULATIVE_AT
+	mov  x26,            x4  /* SCTLR and TCR once stage 2 is on */
+	mov  x27,            x13
+.else
 	msr  sctlr_el1,      x4
+	msr  tcr_el1,        x13
+.endif
 	msr  actlr_el1,      x5
 	msr  vbar_el1,       x6
 	msr  cpacr_el1,      x7
@@ -94,7 +116,6 @@ _to_vm:
 	msr  contextidr_el1, x10
 	msr  ttbr0_el1,      x11
 	msr  ttbr1_el1,      x12
-	msr  tcr_el1,        x13
 	msr  mair_el1,       x14
 	msr  amair_el1,      x15
 	msr  far_el1,        x16
@@ -162,6 +183,13 @@ _to_vm:
 	orr  x0, x0, x1
 	msr  hcr_el2, x0
 
+.ifdef BOARD_SPECULATIVE_AT
+	isb
+	msr  sctlr_el1, x26
+	isb
+	msr  tcr_el1, x27
+.endif
+
 	ldr  x30, [sp, #16]  /* load head of Vcpu_state again */
 
 	/** general-purpose registers **/
@@ -191,12 +219,24 @@ _to_vm:
  */
 _invalidate_tlb:
 	dsb  ishst
+.ifdef BOARD_SPECULATIVE_AT
+	/* no EL1 walk of the host's tables under the VM's VMID */
+	mrs  x2, tcr_el1
+	orr  x3, x2, #(1 << 7)   /* EPD0 */
+	orr  x3, x3, #(1 << 23)  /* EPD1 */
+	msr  tcr_el1, x3
+	isb
+.endif
 	msr  vttbr_el2, x1
 	isb
 	tlbi vmalls12e1is
 	dsb  ish
 	isb
 	msr  vttbr_el2, xzr
+.ifdef BOARD_SPECULATIVE_AT
+	isb
+	msr  tcr_el1, x2
+.endif
 	eret
 
 
@@ -329,6 +369,19 @@ _from_vm:
 
 	msr  S3_4_C12_C11_0, xzr   /* disable PIC virtualization */
 
+.ifdef BOARD_SPECULATIVE_AT
+	/* no EL1 walk until the host's state is back, see _to_vm */
+	mrs  x3, tcr_el1
+	orr  x3, x3, #(1 << 7)   /* EPD0 */
+	orr  x3, x3, #(1 << 23)  /* EPD1 */
+	msr  tcr_el1, x3
+	isb
+	mrs  x3, sctlr_el1
+	orr  x3, x3, #1          /* M */
+	msr  sctlr_el1, x3
+	isb
+.endif
+
 
 	/***********************
 	 ** Load host context **
@@ -352,13 +405,15 @@ _from_vm:
 	msr elr_el2,    x1
 	msr spsr_el2,   x2
 	msr sp_el1,     x5
+.ifndef BOARD_SPECULATIVE_AT
 	msr sctlr_el1,  x6
+	msr tcr_el1,    x12
+.endif
 	msr actlr_el1,  x7
 	msr vbar_el1,   x8
 	msr cpacr_el1,  x9
 	msr ttbr0_el1,  x10
 	msr ttbr1_el1,  x11
-	msr tcr_el1,    x12
 	msr mair_el1,   x13
 	msr amair_el1,  x14
 	msr tpidr_el1,  x15
@@ -382,6 +437,13 @@ _from_vm:
 	msr vttbr_el2, xzr   /* stage2 table pointer zeroing */
 	bic  x1, x1, x2
 	msr  hcr_el2, x1
+
+.ifdef BOARD_SPECULATIVE_AT
+	isb
+	msr  sctlr_el1, x6
+	isb
+	msr  tcr_el1, x12
+.endif
 
 	eret
 

@@ -298,6 +298,7 @@ Vcpu::Vcpu(Cpu                    &cpu,
 		 * which EL2 may still translate to the former memory
 		 */
 		Hypervisor::invalidate_el2_tlb();
+		Cpu::tlb_invalidation_complete();
 
 		/* once constructed, exit with a startup exception */
 		_pause_vcpu();
@@ -324,6 +325,7 @@ void Vcpu::invalidate_tlb(Identity const &identity)
 			Cpu::Vttbr_el2::Ba::masked((Cpu::Vttbr_el2::access_t)identity.table);
 		Cpu::Vttbr_el2::Asid::set(vttbr_el2, id);
 		Hypervisor::invalidate_tlb(vttbr_el2);
+		Cpu::tlb_invalidation_complete();
 	}, [] (auto&) { /* no ID, do nothing */ });
 }
 

@@ -119,6 +119,17 @@ static inline void cache_maintainance(addr_t const  base,
 void Cpu::tlb_invalidation_complete()
 {
 	asm volatile ("dsb ish" ::: "memory");
+
+#ifdef BOARD_REPEAT_TLBI
+	/*
+	 * Erratum of some cores (Cortex-A76, A78, X1 and others): memory
+	 * accesses translated by an invalidated entry may still be outstanding
+	 * after the DSB. Another broadcast invalidation, of any entry, and a DSB
+	 * complete them.
+	 */
+	asm volatile ("tlbi vale1is, xzr \n"
+	              "dsb  ish          \n" ::: "memory");
+#endif
 }
 
 

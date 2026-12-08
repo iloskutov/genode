@@ -26,6 +26,7 @@
 #include <kernel/thread.h>
 #include <kernel/irq.h>
 #include <kernel/log.h>
+#include <kernel/sched_trace.h>
 #include <map_local.h>
 #include <platform.h>
 
@@ -328,6 +329,12 @@ Rpc_result Thread::_call_rpc_call(capid_t const id, unsigned rcv_caps_cnt)
 
 			bool const help = Cpu_context::_helping_possible(dst);
 
+			Genode::Cpu_control::Sched_trace::Counters &counters =
+				kernel_counters(_cpu().id().value);
+			counters.ipc_calls++;
+			if (dst._cpu().id() != _cpu().id()) counters.ipc_calls_remote++;
+			if (help)                           counters.ipc_helping++;
+
 			_ipc_node.send(dst._ipc_node);
 
 			_state = AWAITS_IPC;
@@ -441,22 +448,33 @@ void Thread::_call(Cpu_state &state)
 {
 	Syscall_arguments args(state);
 
+	Genode::Cpu_control::Sched_trace::Counters &counters =
+		kernel_counters(_cpu().id().value);
+	counters.syscalls++;
+
+	auto cache_call = [&] (size_t size) {
+		counters.cache_calls++;
+		counters.cache_bytes += size; };
+
 	/* switch over unrestricted kernel calls */
 	switch (args.read<0, Call_id>()) {
 	case Call_id::CACHE_CLEAN_INV:
 		{
+			cache_call(args.read<2, size_t>());
 			_call_cache_clean_invalidate(args.read<1, addr_t>(),
 			                             args.read<2, size_t>());
 			return;
 		}
 	case Call_id::CACHE_COHERENT:
 		{
+			cache_call(args.read<2, size_t>());
 			_call_cache_coherent(args.read<1, addr_t>(),
 			                     args.read<2, size_t>());
 			return;
 		}
 	case Call_id::CACHE_INV:
 		{
+			cache_call(args.read<2, size_t>());
 			_call_cache_invalidate(args.read<1, addr_t>(),
 			                       args.read<2, size_t>());
 			return;
@@ -545,6 +563,9 @@ void Thread::_call(Cpu_state &state)
 		}
 	case Call_id::TIME:
 		{
+			counters.time_calls++;
+			if (sched_trace_time_calls != 0xffff)
+				sched_trace_time_calls++;
 			args.write(_cpu().timer().ticks_to_us(_cpu().timer().time()));
 			return;
 		}

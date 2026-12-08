@@ -120,6 +120,9 @@ class Kernel::Cpu_context : private Scheduler::Context
 		 */
 		Genode::uint16_t sched_trace_id { Genode::Cpu_control::Sched_trace::ID_UNKNOWN };
 
+		/* 'Kernel::time()' calls since it came in, for 'sched_trace' */
+		Genode::uint16_t sched_trace_time_calls { 0 };
+
 		/**
 		 * Returns true if this context is assigned to a
 		 * different cpu than the currently executing one.

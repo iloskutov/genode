@@ -23,6 +23,7 @@
 
 #include <spec/arm_v8/hypervisor.h>
 #include <spec/arm_v8/kernel/fpu_owner.h>
+#include <kernel/sched_trace.h>
 
 using Genode::addr_t;
 using Kernel::Cpu;
@@ -328,6 +329,8 @@ void Vcpu::invalidate_tlb(Identity const &identity)
 
 void Vcpu::exception(Genode::Cpu_state&)
 {
+	Kernel::kernel_counters(_cpu().id().value).vm_exits++;
+
 	_state.with_state([&] (auto &state) {
 
 		/*

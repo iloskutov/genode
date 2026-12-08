@@ -186,7 +186,11 @@ Cpu::Context_change Cpu::schedule_next_context(Context &former)
 			                         : former.ready() ? Sched_trace::PREEMPTED
 			                                          : Sched_trace::BLOCKED;
 		Genode::uint16_t const in = current_context().sched_trace_id;
-		sched_trace_switch(_id.value, _sched_trace_last, in, state);
+		Genode::uint16_t const time_calls =
+			_current_context_deleted ? 0 : former.sched_trace_time_calls;
+		if (!_current_context_deleted)
+			former.sched_trace_time_calls = 0;
+		sched_trace_switch(_id.value, _sched_trace_last, in, state, time_calls);
 		_sched_trace_last = in;
 	}
 

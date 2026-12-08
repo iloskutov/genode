@@ -31,12 +31,19 @@ namespace Kernel {
 	Genode::uint64_t volatile &sched_trace_key(Genode::uint16_t id);
 
 	/**
-	 * Record that CPU 'cpu' switched from 'out' to 'in'
+	 * Record that CPU 'cpu' switched from 'out' to 'in', after 'out' called
+	 * 'Kernel::time()' 'out_time_calls' times
 	 *
 	 * Called by the CPU itself only, the only writer of its ring.
 	 */
 	void sched_trace_switch(unsigned cpu, Genode::uint16_t out, Genode::uint16_t in,
-	                        Genode::Cpu_control::Sched_trace::Out_state state);
+	                        Genode::Cpu_control::Sched_trace::Out_state state,
+	                        Genode::uint16_t out_time_calls);
+
+	/**
+	 * Counters of CPU 'cpu', to be changed by that CPU only
+	 */
+	Genode::Cpu_control::Sched_trace::Counters &kernel_counters(unsigned cpu);
 }
 
 #endif /* _CORE__KERNEL__SCHED_TRACE_H_ */

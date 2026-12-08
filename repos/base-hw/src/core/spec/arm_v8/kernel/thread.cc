@@ -19,6 +19,7 @@
 
 /* base-hw core includes */
 #include <spec/arm_v8/kernel/fpu_owner.h>
+#include <kernel/sched_trace.h>
 #include <spec/arm_v8/kernel/id_registers.h>
 
 extern "C" void kernel_to_user_context_switch(void *, void *);
@@ -96,17 +97,24 @@ void Thread::exception(Genode::Cpu_state &state)
 
 	uint64_t type = static_cast<Board::Cpu::Context&>(state).exception_type;
 
+	Genode::Cpu_control::Sched_trace::Counters &counters =
+		kernel_counters(_cpu().id().value);
+
 	switch (type) {
 	case Cpu::RESET:         return;
 	case Cpu::IRQ_LEVEL_EL0: [[fallthrough]];
 	case Cpu::IRQ_LEVEL_EL1: [[fallthrough]];
 	case Cpu::FIQ_LEVEL_EL0: [[fallthrough]];
 	case Cpu::FIQ_LEVEL_EL1:
+		counters.irqs++;
 		_interrupt();
 		return;
 	case Cpu::SYNC_LEVEL_EL0: [[fallthrough]];
 	case Cpu::SYNC_LEVEL_EL1:
 		{
+			if (Cpu::Esr::Ec::get(state.esr_el1) != Cpu::Esr::Ec::SVC)
+				counters.exceptions++;   /* syscalls count in '_call' */
+
 			switch (Cpu::Esr::Ec::get(state.esr_el1)) {
 			case Cpu::Esr::Ec::SVC:
 				_call(state);

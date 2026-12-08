@@ -17,7 +17,9 @@
 
 /* base-hw core includes */
 #include <kernel/cpu.h>
+#include <kernel/cpu_stats.h>
 #include <kernel/mutex.h>
+#include <kernel/sched_trace.h>
 
 
 bool Kernel::Mutex::_lock()
@@ -27,8 +29,22 @@ bool Kernel::Mutex::_lock()
 	if (_current_cpu == current_id)
 		return false;
 
+	Genode::Cpu_control::Sched_trace::Counters &counters =
+		kernel_counters(unsigned(current_id));
+
+	if (Genode::cmpxchg((volatile int*)&_locked, UNLOCKED, LOCKED)) {
+		counters.lock_acquired++;
+		_current_cpu = current_id;
+		return true;
+	}
+
+	Genode::uint64_t const start = cpu_stats_counter();
 	Cpu::wait_for_xchg((volatile int*)&_locked, LOCKED, UNLOCKED);
 	_current_cpu = current_id;
+
+	counters.lock_acquired++;
+	counters.lock_contended++;
+	counters.lock_wait_ticks += cpu_stats_counter() - start;
 	return true;
 }
 

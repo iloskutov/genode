@@ -8,6 +8,10 @@
  * of records per CPU. The counter is that of 'Cpu_stats'. Each CPU writes only its own ring, a reader copies the records
  * between its last position and the ring's 'head'.
  *
+ * Since version 2, a record also counts the 'Kernel::time()' calls of the
+ * thread it leaves, and each CPU has counters of its kernel since boot
+ * ('Counters', at 'Header::counters_offset'), which a reader samples.
+ *
  * A record names threads by small ids. The key of an id identifies the
  * thread as a trace subject does: 'key(session label, thread name)', the
  * same value as for the subject's 'session_label()' and 'thread_name()'.
@@ -26,7 +30,7 @@
 
 namespace Genode::Cpu_control::Sched_trace {
 
-	enum : uint32_t { MAGIC = 0x53434854 /* "SCHT" */, VERSION = 1 };
+	enum : uint32_t { MAGIC = 0x53434854 /* "SCHT" */, VERSION = 2 };
 
 	/* ids of a record */
 	enum : uint16_t {
@@ -43,14 +47,47 @@ namespace Genode::Cpu_control::Sched_trace {
 		uint16_t out_id;
 		uint16_t in_id;
 		uint8_t  out_state;
-		uint8_t  _reserved[3];
+		uint8_t  _reserved;
+		uint16_t out_time_calls;   /* since it came in, at most 0xffff */
 	};
 
 	static_assert(sizeof(Record) == 16);
 
 	/*
-	 * Layout: Header, uint64_t keys[max_ids], Ring of each CPU, all at
-	 * offsets of the header
+	 * Counters of a CPU since boot, written by that CPU only
+	 */
+	struct Counters
+	{
+		/* kernel entries by cause */
+		uint64_t syscalls;
+		uint64_t irqs;
+		uint64_t exceptions;        /* faults and others of threads */
+		uint64_t vm_exits;
+
+		uint64_t time_calls;        /* 'Kernel::time()' */
+
+		/* RPC calls of this CPU's threads */
+		uint64_t ipc_calls;
+		uint64_t ipc_calls_remote;  /* to a thread of another CPU */
+		uint64_t ipc_helping;       /* run on the caller's time */
+
+		/* the kernel's lock */
+		uint64_t lock_acquired;
+		uint64_t lock_contended;    /* acquisitions that waited */
+		uint64_t lock_wait_ticks;   /* of the counter, while waiting */
+
+		/* cache maintenance syscalls */
+		uint64_t cache_calls;
+		uint64_t cache_bytes;
+
+		uint64_t _reserved[3];
+	};
+
+	static_assert(sizeof(Counters) == 128);
+
+	/*
+	 * Layout: Header, uint64_t keys[max_ids], Ring of each CPU, Counters of
+	 * each CPU (version 2), all at offsets of the header
 	 */
 	struct Header
 	{
@@ -63,7 +100,8 @@ namespace Genode::Cpu_control::Sched_trace {
 		uint64_t keys_offset;
 		uint64_t rings_offset;
 		uint64_t ring_size;    /* bytes of a ring, header included */
-		uint64_t _reserved[2];
+		uint64_t counters_offset;
+		uint64_t _reserved;
 	};
 
 	static_assert(sizeof(Header) == 64);

@@ -24,7 +24,9 @@ namespace {
 		KEYS_OFFSET  = sizeof(Sched_trace::Header),
 		RINGS_OFFSET = KEYS_OFFSET + 8*Kernel::SCHED_TRACE_IDS,
 		RING_SIZE    = sizeof(Sched_trace::Ring) + sizeof(Sched_trace::Record)*Kernel::SCHED_TRACE_RECORDS,
-		SIZE         = (RINGS_OFFSET + RING_SIZE*Board::NR_OF_CPUS + PAGE - 1) & ~(PAGE - 1),
+		COUNTERS_OFFSET = RINGS_OFFSET + RING_SIZE*Board::NR_OF_CPUS,
+		SIZE         = (COUNTERS_OFFSET + sizeof(Sched_trace::Counters)*Board::NR_OF_CPUS
+		                + PAGE - 1) & ~(PAGE - 1),
 	};
 
 	alignas(PAGE) char _pages[SIZE];
@@ -53,6 +55,7 @@ namespace {
 		h.keys_offset  = KEYS_OFFSET;
 		h.rings_offset = RINGS_OFFSET;
 		h.ring_size    = RING_SIZE;
+		h.counters_offset = COUNTERS_OFFSET;
 		__atomic_thread_fence(__ATOMIC_RELEASE);
 		h.magic        = Sched_trace::MAGIC;
 		return true;
@@ -70,8 +73,17 @@ uint64_t volatile &Kernel::sched_trace_key(uint16_t id)
 }
 
 
+Sched_trace::Counters &Kernel::kernel_counters(unsigned const cpu)
+{
+	/* a CPU beyond the board's (none) would share the last one's */
+	unsigned const i = cpu < Board::NR_OF_CPUS ? cpu : Board::NR_OF_CPUS - 1;
+	return ((Sched_trace::Counters *)(_pages + COUNTERS_OFFSET))[i];
+}
+
+
 void Kernel::sched_trace_switch(unsigned const cpu, uint16_t const out,
-                                uint16_t const in, Sched_trace::Out_state const state)
+                                uint16_t const in, Sched_trace::Out_state const state,
+                                uint16_t const out_time_calls)
 {
 	if (cpu >= Board::NR_OF_CPUS || !_initialized())
 		return;
@@ -84,6 +96,7 @@ void Kernel::sched_trace_switch(unsigned const cpu, uint16_t const out,
 	r.out_id    = out;
 	r.in_id     = in;
 	r.out_state = state;
+	r.out_time_calls = out_time_calls;
 
 	/* a reader sees the record complete once it sees the new head */
 	__atomic_thread_fence(__ATOMIC_RELEASE);

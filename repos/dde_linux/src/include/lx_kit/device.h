@@ -228,6 +228,7 @@ class Lx_kit::Device : List<Device>::Element
 			if (_pci_config.constructed()) fn(*_pci_config); }
 
 		void   enable();
+		void   power(bool on);
 		clk *  clock(const char * name);
 		clk *  clock(unsigned idx);
 		bool   io_mem(addr_t phys_addr, size_t size);

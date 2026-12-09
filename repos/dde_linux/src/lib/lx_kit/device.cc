@@ -217,6 +217,15 @@ bool Device::irq_unmask(unsigned number)
 }
 
 
+void Device::power(bool on)
+{
+	if (!_pdev.constructed())
+		return;
+
+	_pdev->power(on ? Platform::Device::Power::ON : Platform::Device::Power::OFF);
+}
+
+
 void Device::irq_mask(unsigned number)
 {
 	if (!_pdev.constructed())

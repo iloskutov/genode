@@ -161,6 +161,7 @@ class Driver::Device_component : public Rpc_object<Platform::Device_interface,
 		Io_port_session_capability io_port_range(unsigned);
 		Alloc_msi_result alloc_msi(Signal_context_capability, bool);
 		void free_msi(Msi_handle);
+		void power(Power);
 
 	private:
 

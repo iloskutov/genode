@@ -178,6 +178,9 @@ class Platform::Device_component : public Rpc_object<Device_interface,
 			_msi_acquired = false;
 		}
 
+		/* the multiplexer keeps the GPU powered for all its clients */
+		void power(Power) { }
+
 		Io_mem_session_capability io_mem(unsigned idx, Range &range)
 		{
 			range.start = 0;

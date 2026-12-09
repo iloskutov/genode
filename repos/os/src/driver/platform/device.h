@@ -351,6 +351,11 @@ class Driver::Device : private List_model<Device>::Element
 		virtual void acquire(Device_owner &);
 		virtual void release(Device_owner &);
 
+		/**
+		 * Switch the power domains of the acquired device off or on again
+		 */
+		void power(Device_owner &, bool on);
+
 		void for_each_irq(auto const &fn) const
 		{
 			unsigned idx = 0;
@@ -469,6 +474,7 @@ class Driver::Device : private List_model<Device>::Element
 		unsigned              const _msi_x;
 		bool                  const _leave_operational;
 		Owner_id                    _owner {};
+		bool                        _powered_off { false };
 		List_model<Io_mem>          _io_mem_list {};
 		List_model<Irq>             _irq_list {};
 		List_model<Io_port_range>   _io_port_range_list {};

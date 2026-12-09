@@ -89,6 +89,20 @@ void Driver::Device::acquire(Device_owner &owner)
 }
 
 
+void Driver::Device::power(Device_owner &dev_owner, bool on)
+{
+	if (!owner(dev_owner) || _powered_off == !on)
+		return;
+
+	_powered_off = !on;
+
+	_power_domain_list.for_each([&] (Power_domain &p) {
+		_model.powers().apply(p.name, [&] (Driver::Power &power) {
+			if (on) power.on(); else power.off(); });
+	});
+}
+
+
 void Driver::Device::release(Device_owner &dev_owner)
 {
 	if (!owner(dev_owner))
@@ -103,11 +117,13 @@ void Driver::Device::release(Device_owner &dev_owner)
 				reset.assert(); });
 		});
 
-		_power_domain_list.for_each([&] (Power_domain &p)
-		{
-			_model.powers().apply(p.name, [&] (Driver::Power &power) {
-				power.off(); });
-		});
+		/* a powered-off device holds its domains no longer */
+		if (!_powered_off)
+			_power_domain_list.for_each([&] (Power_domain &p)
+			{
+				_model.powers().apply(p.name, [&] (Driver::Power &power) {
+					power.off(); });
+			});
 
 		_clock_list.for_each([&] (Clock &c)
 		{
@@ -116,7 +132,8 @@ void Driver::Device::release(Device_owner &dev_owner)
 		});
 	}
 
-	_owner = Owner_id();
+	_owner       = Owner_id();
+	_powered_off = false;
 	_model.device_status_changed();
 }
 

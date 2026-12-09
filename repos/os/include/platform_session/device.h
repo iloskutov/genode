@@ -35,6 +35,7 @@ class Platform::Device : Interface, Noncopyable
 		using Name = Platform::Session::Device_name;
 		using Alloc_msi_result = Platform::Device_interface::Alloc_msi_result;
 		using Msi_handle = Platform::Device_interface::Msi_handle;
+		using Power = Platform::Device_interface::Power;
 
 	private:
 
@@ -102,6 +103,14 @@ class Platform::Device : Interface, Noncopyable
 		~Device() { _platform.release_device(_cap); }
 
 		Name const &name() { return _name; }
+
+		/**
+		 * Switch the power domains of the device while keeping it acquired
+		 *
+		 * A domain shared with another acquired device stays on. The
+		 * device is powered on when acquired.
+		 */
+		void power(Power power) { _cap.call<Device_interface::Rpc_power>(power); }
 };
 
 

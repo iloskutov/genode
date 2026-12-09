@@ -317,6 +317,14 @@ Device_component::alloc_msi(Signal_context_capability sigh, bool msix)
 }
 
 
+void Device_component::power(Power power)
+{
+	_devices.for_each([&] (Device &device) {
+		if (device.name() == _device_name)
+			device.power(_session, power == Power::ON); });
+}
+
+
 void Device_component::free_msi(Msi_handle handle)
 {
 	_msi_registry.for_each([&] (auto &msi) {

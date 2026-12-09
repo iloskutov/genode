@@ -46,6 +46,11 @@ struct Platform::Device_interface : Interface
 
 	using Alloc_msi_result = Attempt<Msi_handle, Alloc_error>;
 
+	/**
+	 * Power of an acquired device, e.g., off while its driver idles it
+	 */
+	enum class Power { OFF, ON };
+
 	GENODE_RPC(Rpc_irq, Irq_session_capability, irq, unsigned);
 	GENODE_RPC(Rpc_io_mem, Io_mem_session_capability, io_mem,
 	           unsigned, Range &);
@@ -54,9 +59,10 @@ struct Platform::Device_interface : Interface
 	GENODE_RPC(Rpc_msi_alloc, Alloc_msi_result, alloc_msi,
 	           Signal_context_capability, bool);
 	GENODE_RPC(Rpc_msi_free, void, free_msi, Msi_handle);
+	GENODE_RPC(Rpc_power, void, power, Power);
 
 	GENODE_RPC_INTERFACE(Rpc_irq, Rpc_io_mem, Rpc_io_port_range,
-	                     Rpc_msi_alloc, Rpc_msi_free);
+	                     Rpc_msi_alloc, Rpc_msi_free, Rpc_power);
 };
 
 

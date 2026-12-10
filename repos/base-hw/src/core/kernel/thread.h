@@ -104,6 +104,9 @@ class Kernel::Thread : private Kernel::Object, public Cpu_context, private Timeo
 		bool                   _paused                   { false };
 		Exception_state        _exception_state          { NO_EXCEPTION };
 
+		/* a restart came before the thread's stop: the stop returns at once */
+		bool                   _restart_pending          { false };
+
 		/**
 		 * Switch from an inactive state to the active state
 		 */

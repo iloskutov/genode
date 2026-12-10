@@ -235,6 +235,11 @@ void Thread::_become_inactive(State const s)
 void Thread::_call_thread_stop()
 {
 	ASSERT(_state == ACTIVE);
+
+	if (_restart_pending) {
+		_restart_pending = false;
+		return;
+	}
 	_become_inactive(AWAITS_RESTART);
 }
 
@@ -247,6 +252,18 @@ Thread_restart_result Thread::_call_thread_restart(capid_t const id)
 			if (&_pd != &thread._pd) {
 				_die("Invalid  cap ", (unsigned)id, " to restart thread");
 				return Thread_restart_result::INVALID;
+			}
+
+			/*
+			 * A thread that is about to stop, e.g., the applicant of a
+			 * lock between its enqueueing and its stop: the restart stays
+			 * pending for that stop. Without, the waker had to yield until
+			 * the thread stopped, which needs the kernel lock on the
+			 * thread's CPU while the waker takes it again and again.
+			 */
+			if (thread._state == ACTIVE && thread._exception_state == NO_EXCEPTION) {
+				thread._restart_pending = true;
+				return Thread_restart_result::RESTARTED;
 			}
 
 			return ((thread._restart())

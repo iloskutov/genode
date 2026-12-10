@@ -111,7 +111,8 @@ void Kernel::Mutex::_waited_too_long(int const cpu, uint64_t const start,
 	auto ms = [&] (uint64_t ticks) { return ticks*1000/hz; };
 
 	Genode::raw("Kernel lock: CPU ", cpu, " waits ", ms(now - start),
-	            " ms, held by CPU ", _current_cpu);
+	            " ms, held by CPU ", _current_cpu, ", ticket ", _serving,
+	            " of ", _next_ticket);
 
 	for (unsigned i = 0; i < Board::NR_OF_CPUS; i++) {
 		Crumb const &c = _crumbs[i];
@@ -121,42 +122,6 @@ void Kernel::Mutex::_waited_too_long(int const cpu, uint64_t const start,
 		            " ", label ? label : "-", " (id ", c.sched_trace_id, "), ",
 		            time && time < now ? ms(now - time) : 0, " ms ago");
 	}
-}
-
-
-/*
- * Wait for an event, the release of the lock or else the counter's event
- * stream (see 'Cpu::host_cntkctl' of arm_v8): after 1 s, report. False
- * without the lock taken where the event stream is missing.
- */
-bool Kernel::Mutex::_wait_with_report(int const cpu, uint64_t const start)
-{
-#ifdef __aarch64__
-	uint64_t const hz = cpu_stats_counter_hz();
-	if (!hz)
-		return false;
-
-	uint64_t const limit     = start + hz;
-	uint64_t       report    = limit;
-	bool           long_wait = false;
-
-	while (!Cpu::xchg_or_wait_for_event((volatile int*)&_locked, LOCKED, UNLOCKED)) {
-
-		if (!long_wait && cpu_stats_counter() >= limit) {
-			long_wait = true;
-			crumb(Step::WAITING, 0);
-		}
-		if (long_wait)
-			_waited_too_long(cpu, start, report);
-	}
-	if (long_wait)
-		_end_of_waiting(cpu, start);
-	return true;
-#else
-	static_cast<void>(cpu);
-	static_cast<void>(start);
-	return false;
-#endif
 }
 
 
@@ -170,6 +135,87 @@ void Kernel::Mutex::_end_of_waiting(int const cpu, uint64_t const start)
 	_reporter = INVALID_CPU_ID;
 }
 
+
+#ifdef __aarch64__
+
+/*
+ * Wait until 'ticket' is served: WFE until the store of '_serving' by the
+ * unlock (it clears the exclusive monitor that LDAXR set, an event) or the
+ * counter's event stream. After 1 s, report.
+ */
+void Kernel::Mutex::_wait_for_ticket(int const cpu, unsigned const ticket,
+                                     uint64_t const start)
+{
+	uint64_t const hz        = cpu_stats_counter_hz();
+	uint64_t const limit     = start + hz;
+	uint64_t       report    = limit;
+	bool           long_wait = false;
+
+	asm volatile ("sevl" ::: "memory");
+	for (;;) {
+		unsigned serving;
+		asm volatile ("wfe                \n"
+		              "ldaxr %w0, [%1]    \n"
+		              : "=&r" (serving) : "r" (&_serving) : "memory");
+		if (serving == ticket)
+			break;
+
+		if (!hz)
+			continue;
+		if (!long_wait && cpu_stats_counter() >= limit) {
+			long_wait = true;
+			crumb(Step::WAITING, 0);
+		}
+		if (long_wait)
+			_waited_too_long(cpu, start, report);
+	}
+	if (long_wait)
+		_end_of_waiting(cpu, start);
+}
+
+
+bool Kernel::Mutex::_lock()
+{
+	int current_id = (int)Cpu::executing_id().value;
+
+	if (_current_cpu == current_id)
+		return false;
+
+	Genode::Cpu_control::Sched_trace::Counters &counters =
+		kernel_counters(unsigned(current_id));
+
+	unsigned const ticket = __atomic_fetch_add(&_next_ticket, 1u, __ATOMIC_RELAXED);
+
+	if (__atomic_load_n(&_serving, __ATOMIC_ACQUIRE) == ticket) {
+		counters.lock_acquired++;
+		_current_cpu = current_id;
+		crumb(Step::LOCKED, 0);
+		return true;
+	}
+
+	uint64_t const start = cpu_stats_counter();
+	_wait_for_ticket(current_id, ticket, start);
+
+	_current_cpu = current_id;
+	crumb(Step::LOCKED, 0);
+
+	counters.lock_acquired++;
+	counters.lock_contended++;
+	counters.lock_wait_ticks += cpu_stats_counter() - start;
+	return true;
+}
+
+
+void Kernel::Mutex::_unlock()
+{
+	crumb(Step::UNLOCKED, 0);
+	_current_cpu = INVALID_CPU_ID;
+
+	/* the next ticket, a store-release that wakes the waiters from WFE */
+	__atomic_store_n(&_serving, _serving + 1, __ATOMIC_RELEASE);
+}
+
+#else /* 32-bit arm: test-and-set */
 
 bool Kernel::Mutex::_lock()
 {
@@ -190,8 +236,7 @@ bool Kernel::Mutex::_lock()
 
 	uint64_t const start = cpu_stats_counter();
 
-	if (!_wait_with_report(current_id, start))
-		Cpu::wait_for_xchg((volatile int*)&_locked, LOCKED, UNLOCKED);
+	Cpu::wait_for_xchg((volatile int*)&_locked, LOCKED, UNLOCKED);
 
 	_current_cpu = current_id;
 	crumb(Step::LOCKED, 0);
@@ -212,3 +257,5 @@ void Kernel::Mutex::_unlock()
 	_locked = UNLOCKED;
 	Cpu::wakeup_waiting_cpus();
 }
+
+#endif /* __aarch64__ */

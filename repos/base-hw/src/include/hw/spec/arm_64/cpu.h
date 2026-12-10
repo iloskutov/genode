@@ -289,39 +289,6 @@ struct Hw::Arm_64_cpu
 		return { Mpidr::Aff0::get(mpidr) };
 	}
 
-	/**
-	 * Exchange as 'wait_for_xchg', or else wait for one event
-	 *
-	 * The events are the end of the exclusive access to 'addr' by a store
-	 * of another CPU, SEV, and the counter's event stream (CNTKCTL_EL1).
-	 *
-	 * \return  true if 'new_value' was written
-	 */
-	static inline bool xchg_or_wait_for_event(volatile int * addr,
-	                                          int new_value,
-	                                          int expected_value)
-	{
-		int failed;
-		asm volatile(
-			"ldxr w7, [%1]         \n"
-			"cmp  w7, %w3          \n"
-			"b.eq 1f               \n"
-			"wfe                   \n"
-			"mov  %w0, #1          \n"
-			"b    2f               \n"
-			"1: stxr %w0, %w2, [%1]\n"
-			"2:                    \n"
-			: "=&r"(failed)
-			: "r"(addr), "r"(new_value), "r"(expected_value)
-			: "cc", "x7", "memory");
-
-		if (failed)
-			return false;
-
-		asm volatile ("dmb #0" ::: "memory");
-		return true;
-	}
-
 	static inline void wait_for_xchg(volatile int * addr,
 	                                 int new_value,
 	                                 int expected_value)

@@ -27,6 +27,13 @@ class Kernel::Mutex
 
 		State volatile _locked { UNLOCKED };
 
+		/*
+		 * Ticket lock of arm64 (spec/arm/kernel/mutex.cc): each CPU takes
+		 * the next ticket, the lock goes to the tickets in order
+		 */
+		unsigned volatile _next_ticket { 0 };
+		unsigned volatile _serving     { 0 };
+
 		static constexpr int INVALID_CPU_ID = (int)Cpu::Id::max()+1;
 
 		int volatile _current_cpu { INVALID_CPU_ID };
@@ -36,7 +43,7 @@ class Kernel::Mutex
 
 		void _waited_too_long(int cpu, Genode::uint64_t start, Genode::uint64_t &report);
 		void _end_of_waiting(int cpu, Genode::uint64_t start);
-		bool _wait_with_report(int cpu, Genode::uint64_t start);
+		void _wait_for_ticket(int cpu, unsigned ticket, Genode::uint64_t start);
 
 		bool _lock();
 		void _unlock();

@@ -108,6 +108,12 @@ class Kernel::Cpu : public Board::Cpu, private Irq::Pool,
 		Ipi         _ipi_irq;
 		bool        _current_context_deleted { false };
 
+		/* the idle thread is to power the CPU down (kernel/cpu_power.h) */
+		bool _power_down { false };
+
+		/* the CPU powered down, its next entry into core is its resume */
+		bool volatile _powered_down { false };
+
 		Inter_processor_work_list _local_work_list {};
 
 		void _arch_init();
@@ -182,6 +188,31 @@ class Kernel::Cpu : public Board::Cpu, private Irq::Pool,
 			_arch_init();
 			_state = RUN;
 		}
+
+		/**
+		 * Power down if the idle thread is next and the board wants it
+		 *
+		 * Called with the kernel lock released, returns if the CPU did
+		 * not power down.
+		 */
+		void power_down_if_wanted(Context const &next);
+
+		/**
+		 * Whether an IPI is on its way to the CPU
+		 *
+		 * The sender marks it before it sends it: a CPU that reads no
+		 * mark after it prepared its wake-up by interrupts gets the IPI
+		 * as a wake-up.
+		 */
+		bool ipi_pending() const {
+			return __atomic_load_n(&_ipi_irq.pending, __ATOMIC_ACQUIRE); }
+
+		bool powered_down() const { return _powered_down; }
+
+		/**
+		 * Restore the CPU after its power-down, kernel lock held
+		 */
+		void power_up();
 
 		[[noreturn]] void panic(Genode::Cpu_state &state);
 

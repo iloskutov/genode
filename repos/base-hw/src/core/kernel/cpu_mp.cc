@@ -46,8 +46,10 @@ void Cpu::trigger_ip_interrupt()
 	if (_ipi_irq.pending)
 		return;
 
+	/* marked before it is sent, see 'ipi_pending' */
+	__atomic_store_n(&_ipi_irq.pending, true, __ATOMIC_RELEASE);
+	asm volatile ("dsb sy" ::: "memory");
 	_pic.send_ipi(_id);
-	_ipi_irq.pending = true;
 }
 
 

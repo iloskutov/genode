@@ -42,7 +42,8 @@ struct Genode::Cpu_control::Cpu_stats
 		uint32_t volatile idle;        /* idle thread runs since 'since' */
 		uint64_t volatile since;       /* counter at the last switch */
 		uint64_t volatile idle_ticks;  /* idle before 'since' */
-		uint64_t          _reserved;
+		uint32_t volatile power_downs; /* times it powered down when idle */
+		uint32_t volatile power_down_returns; /* attempts that did not */
 	} cpu[MAX_CPUS];
 
 	/**

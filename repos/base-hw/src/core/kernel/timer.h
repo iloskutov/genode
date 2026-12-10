@@ -102,6 +102,21 @@ class Kernel::Timer
 		time_t ticks_left(Timeout const &timeout) const {
 			return (timeout._end > time()) ? timeout._end - time() : 0; }
 
+		/**
+		 * Ticks until the first timeout other than 'except' ends
+		 *
+		 * \return  NO_TIMEOUT if there is none
+		 */
+		time_t ticks_to_first_timeout(Timeout const &except)
+		{
+			for (Timeout const *t = _timeouts.first(); t; t = t->next())
+				if (t != &except)
+					return ticks_left(*t);
+			return NO_TIMEOUT;
+		}
+
+		static constexpr time_t NO_TIMEOUT = ~(time_t)0;
+
 		time_t us_to_ticks(time_t const us) const;
 
 		time_t ticks_to_us(time_t const ticks) const;

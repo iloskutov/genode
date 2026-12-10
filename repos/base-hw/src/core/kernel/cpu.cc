@@ -17,6 +17,7 @@
 /* core includes */
 #include <kernel/crumbs.h>
 #include <kernel/cpu.h>
+#include <kernel/cpu_power.h>
 #include <kernel/cpu_stats.h>
 #include <kernel/sched_trace.h>
 #include <kernel/thread.h>
@@ -184,6 +185,9 @@ Cpu::Context_change Cpu::schedule_next_context(Context &former)
 		cpu_stats_switch(_id.value, idle);
 	}
 
+	_power_down = idle &&
+		cpu_power_down_wanted(*this, _timer.ticks_to_first_timeout(_scheduler.timeout()));
+
 	if (&current_context() != &former || _current_context_deleted) {
 		using namespace Genode::Cpu_control;
 		Sched_trace::Out_state const state =
@@ -209,6 +213,39 @@ Cpu::Context_change Cpu::schedule_next_context(Context &former)
 
 	return (&current_context() == &former) ? Context_change::UNCHANGED
 	                                       : Context_change::CHANGED;
+}
+
+
+/* boards that power down idle CPUs define these */
+__attribute__((weak)) bool Kernel::cpu_power_down_wanted(Cpu &, time_t) { return false; }
+__attribute__((weak)) void Kernel::cpu_power_down(Cpu &) { }
+__attribute__((weak)) void Kernel::cpu_power_up(Cpu &) { }
+
+
+void Cpu::power_down_if_wanted(Context const &next)
+{
+	if (&next != &_idle || !_power_down)
+		return;
+
+	_power_down   = false;
+	_powered_down = true;
+	cpu_power_down(*this);
+	_powered_down = false;
+}
+
+
+void Cpu::power_up()
+{
+	_powered_down = false;
+	_arch_init();
+	_timer.init();
+	cpu_power_up(*this);
+
+	/*
+	 * An IPI sent around the power-down may be lost with the CPU's
+	 * interrupt state, and no CPU sends another while it is pending
+	 */
+	_ipi_irq.occurred();
 }
 
 

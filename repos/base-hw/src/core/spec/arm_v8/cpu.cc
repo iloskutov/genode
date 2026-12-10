@@ -224,7 +224,4 @@ void Cpu::print(Output &output) const
 }
 
 
-Cpu::Cpu() : _id(executing_id())
-{
-	Cntkctl_el1::write(host_cntkctl());
-}
+Cpu::Cpu() : _id(executing_id()) { }

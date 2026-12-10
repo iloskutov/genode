@@ -62,6 +62,15 @@ void Fpu_owner::load(Fpu &f)
 }
 
 
+void Fpu_owner::save_and_drop()
+{
+	Fpu * const f = __atomic_load_n(&fpu, __ATOMIC_RELAXED);
+	if (f && f->cpu == id)
+		kernel_fpu_save(*f);
+	drop();
+}
+
+
 void Fpu_owner::forget(Fpu &f)
 {
 	/* another CPU may load a state of its own meanwhile, outside the lock */

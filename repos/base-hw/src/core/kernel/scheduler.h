@@ -452,6 +452,11 @@ class Kernel::Scheduler
 
 		Context& current() const {
 			return _current ? *_current : _idle; }
+
+		/**
+		 * Timeout of the scheduler itself, ends the current time slice
+		 */
+		Kernel::Timeout const &timeout() const { return _timeout; }
 };
 
 #endif /* _CORE__KERNEL__SCHEDULER_H_ */

@@ -76,7 +76,12 @@ void Kernel::Main::_handle_first_kernel_entry()
 		},
 		[&] () { Genode::error("Mutex error during initial kernel run"); });
 
-	if (context) context->load();
+	if (!context)
+		return;
+
+	Cpu::with_current([&] (Cpu &cpu) { cpu.power_down_if_wanted(*context); });
+
+	context->load();
 }
 
 
@@ -105,6 +110,8 @@ void Kernel::Main::_handle_kernel_entry(Cpu_state &state)
 
 	if (!context)
 		return;
+
+	Cpu::with_current([&] (Cpu &cpu) { cpu.power_down_if_wanted(*context); });
 
 	if (load_former_state) context->load(state);
 	else context->load();
@@ -140,6 +147,22 @@ void Kernel::main_initialize_and_handle_kernel_entry()
 			Main::_instance = &instance; },
 		[&] () {
 			Genode::error("recursive call of ", __func__); });
+
+	/* a CPU that powered down when idle comes back alone */
+	if (kernel_initialized) {
+		bool powered_down = false;
+		Cpu::with_current([&] (Cpu &cpu) { powered_down = cpu.powered_down(); });
+
+		if (powered_down) {
+			Main::_instance->_mutex.execute_exclusive(
+				[&] () { Cpu::with_current([&] (Cpu &cpu) { cpu.power_up(); }); },
+				[&] () { Genode::error("recursive call of ", __func__); });
+
+			Main::_instance->_handle_first_kernel_entry();
+			/* never reached */
+			return;
+		}
+	}
 
 	/* the CPU resumed if the kernel is already initialized */
 	if (kernel_initialized) {

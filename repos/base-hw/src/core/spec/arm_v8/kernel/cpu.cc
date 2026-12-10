@@ -28,6 +28,9 @@ void Kernel::Cpu::_arch_init()
 	Id_registers::add_executing_cpu();
 	Fpu_owner::init(*this);
 
+	/* at the start and after a power-down, which resets it */
+	Cntkctl_el1::write(host_cntkctl());
+
 	/* enable timer interrupt */
 	_pic.unmask(_timer.interrupt_id(), id());
 }

@@ -75,6 +75,12 @@ struct Kernel::Fpu_owner
 	void load(Fpu &f);
 
 	/**
+	 * Save the registers to the state they hold and drop it, before the
+	 * CPU loses its registers (kernel lock held)
+	 */
+	void save_and_drop();
+
+	/**
 	 * Forget 'f' on all CPUs, before its memory goes
 	 */
 	static void forget(Fpu &f);

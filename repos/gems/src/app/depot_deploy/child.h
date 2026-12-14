@@ -727,7 +727,9 @@ void Depot_deploy::Child::_gen_routes(Generator &g,
 			Resource::Name const name = conn.attribute_value("name", Resource::Name());
 			bool const named = (name.length() > 1);
 			if (named) {
-				if (resource.type == Resource::FS)
+				/* an Android_chardev session names its node as last element */
+				if (resource.type == Resource::FS
+				 || resource.type == Resource::ANDROID_CHARDEV)
 					g.attribute("label_prefix", Prefix { name, " ->" });
 				else if (resource.type == Resource::ROM || resource.type == Resource::REPORT)
 					g.attribute("label_last", name);

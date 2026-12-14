@@ -1,0 +1,70 @@
+#
+# Closing a VFS-server session with a written file still open
+#
+# The front vfs reaches the files through its 'fs' plugin, so a file's
+# sync is in flight when the client's session goes.
+#
+
+create_boot_directory
+
+build {
+	core init timer lib/ld
+	server/vfs lib/vfs
+	test/vfs_server_close
+}
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service IRQ
+  + service IO_MEM
+  + service IO_PORT
+  + service PD
+  + service RM
+  + service CPU
+  + service LOG
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 100 | ram: 2M
+
++ start timer
+  + provides | + service Timer
+
++ start back | ram: 4M
+  + binary vfs
+  + provides | + service File_system
+  + config
+  | + vfs | + ram
+  | + policy | label_prefix: front | root: / | writeable: yes
+  + route | + any-service | + parent
+
++ start front | ram: 4M
+  + binary vfs
+  + provides | + service File_system
+  + config
+  | + vfs | + fs
+  | + policy | label_prefix: test-vfs_server_close | root: / | writeable: yes
+  + route
+    + service File_system | + child back
+    + any-service         | + parent
+
++ start test-vfs_server_close
+  + route
+    + service File_system | + child front
+    + any-service         | + parent
+-
+}
+
+build_boot_image [build_artifacts]
+
+run_genode_until {.*--- test complete ---.*\n} 20
+
+if {[regexp {dangling|Error} $output]} {
+	puts "Error: front vfs left the closed session's files behind"
+	exit -1
+}

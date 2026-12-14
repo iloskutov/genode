@@ -689,6 +689,8 @@ class Vfs_server::File : public Io_node, public Vfs::Read_ready_response_handler
 
 		Vfs::File_handle::Attach_result attach() { return _handle.attach(); }
 
+		Vfs::File_handle::Detach_result detach() { return _handle.detach(); }
+
 		void truncate(file_size_t size)
 		{
 			if (_handle.resize(size) != Vfs::Resize_result::OK)

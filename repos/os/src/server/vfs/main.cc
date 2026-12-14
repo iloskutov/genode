@@ -397,8 +397,18 @@ class Vfs_server::Session_component : private Session_resources,
 		 */
 		void _close(Node_base &node)
 		{
-			if (File *file = dynamic_cast<File*>(&node))
+			if (File *file = dynamic_cast<File*>(&node)) {
+
+				/*
+				 * A written file's sync may still be in flight, e.g., in the
+				 * fs plugin. Its channel lives in the session's heap and must
+				 * go before the file and the session do.
+				 */
+				while (file->detach() == Vfs::File_handle::Detach_result::RETRY)
+					_vfs.commit_and_wait();
+
 				destroy(_alloc, file);
+			}
 			else if (Directory *dir = dynamic_cast<Directory*>(&node))
 				destroy(_alloc, dir);
 			else if (Symlink *link = dynamic_cast<Symlink*>(&node))

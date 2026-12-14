@@ -25,7 +25,8 @@ namespace Vfs_pipe {
 
 	using Path = Path<MAX_PATH_LEN>;
 
-	enum { PIPE_BUF_SIZE = 8192U };
+	/* capacity and PIPE_BUF as on Linux */
+	enum { PIPE_BUF_SIZE = 65536U, POSIX_PIPE_BUF = 4096U };
 	using Pipe_buffer = Ring_buffer<unsigned char, PIPE_BUF_SIZE+1>;
 
 	struct File_channel;
@@ -90,7 +91,7 @@ struct Vfs_pipe::Pipe
 
 	File_channel_fifo read_ready_waiters { };
 
-	unsigned num_writers = 0;
+	unsigned num_writers = 0, num_readers = 0;
 	bool waiting_for_writers = true;
 
 	Io_signal_handler<Pipe> _read_notify_handler { _env.env().ep(), *this, &Pipe::notify_read };
@@ -141,14 +142,6 @@ struct Vfs_pipe::Pipe
 	Open_result open(Path const &filename, Allocator &alloc)
 	{
 		if (filename == "/in") {
-
-			if (0 == num_writers) {
-				/* flush buffer */
-				if (!buffer.empty())
-					warning("flushing non-empty buffer. capacity=", buffer.avail_capacity());
-
-				buffer.reset();
-			}
 			File_channel &c = *new (alloc)
 				File_channel(alloc, { .writeable = true }, file_channels, *this);
 			num_writers++;
@@ -163,17 +156,37 @@ struct Vfs_pipe::Pipe
 			if (0 == num_writers && buffer.empty()) {
 				waiting_for_writers = true;
 			}
+			num_readers++;
 			return c;
 		}
 
 		return Open_error::DENIED;
 	}
 
-	File_channel::Write_result write(File_channel &, Const_byte_range_ptr const &src)
+	File_channel::Write_result write(File_channel &c, Const_byte_range_ptr const &src)
 	{
 		size_t out = 0;
 
+		if (!c.writer)
+			return File_channel::Write_error::DENIED;
+
+		if (src.num_bytes == 0)
+			return 0;
+
+		/*
+		 * Unlike Linux, a write without a reader does not fail (EPIPE): the
+		 * VFS has no such error, libc reports a denied write as EINVAL,
+		 * which a daemon takes for a passing error and retries at once
+		 */
+
 		if (buffer.avail_capacity() == 0)
+			return File_channel::Write_error::RETRY;
+
+		/*
+		 * Like POSIX, a write of up to PIPE_BUF bytes goes in at once or
+		 * waits: readers of messages written in one piece never see a part
+		 */
+		if (src.num_bytes <= POSIX_PIPE_BUF && size_t(buffer.avail_capacity()) < src.num_bytes)
 			return File_channel::Write_error::RETRY;
 
 		char const *buf_ptr = src.start;
@@ -190,9 +203,15 @@ struct Vfs_pipe::Pipe
 		return out;
 	}
 
-	File_channel::Read_result read(File_channel &, Byte_range_ptr const &dst)
+	File_channel::Read_result read(File_channel &c, Byte_range_ptr const &dst)
 	{
 		size_t out = 0;
+
+		if (c.writer)
+			return File_channel::Read_error::DENIED;
+
+		if (dst.num_bytes == 0)
+			return 0;
 
 		char *buf_ptr = dst.start;
 		while (out < dst.num_bytes && !buffer.empty()) {
@@ -227,9 +246,16 @@ Vfs_pipe::File_channel::~File_channel()
 		if (pipe.num_writers == 0)
 			pipe.submit_read_signal();
 	} else {
+		pipe.num_readers--;
+
 		/* a close() may arrive before read() - make sure we deliver EOF */
 		pipe.waiting_for_writers = false;
 	}
+
+	/* as on Linux, the data of a pipe is gone once all its ends closed */
+	if (pipe.num_readers == 0 && pipe.num_writers == 0)
+		pipe.buffer.reset();
+
 	pipe.remove(*this);
 }
 
@@ -395,8 +421,14 @@ class Vfs_pipe::File_system : public Vfs::File_system
 			if (path.has_single_element()) {
 				Pipe_space::Id id { ~0UL };
 				if (_pipe_id(cpath, id)) {
+
+					/* the bytes to read, like the '/out' file of a pipe */
+					size_t buffered = 0;
+					_try_apply(id, [&] (Pipe const &pipe) {
+						buffered = PIPE_BUF_SIZE - pipe.buffer.avail_capacity(); });
+
 					out = Stat {
-						.size              = file_size(0),
+						.size              = file_size(buffered),
 						.type              = Dirent_type::FILE,
 						.rwx               = Node_rwx::rw(),
 						.modification_time = { }
@@ -676,6 +708,9 @@ class Vfs_pipe::Fifo_file_system : public Vfs_pipe::File_system
 		~Fifo_file_system()
 		{
 			_items.for_each([this] (Fifo_item &item) {
+				_pipe_space.apply<Pipe>(item.id,
+					[&] (Pipe &pipe) { pipe.destruct(); },
+					[&] { });
 				destroy(_env.alloc(), &item);
 			});
 		}

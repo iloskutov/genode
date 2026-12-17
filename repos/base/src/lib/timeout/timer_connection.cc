@@ -53,6 +53,13 @@ Timer::Connection::Connection(Env &env, Entrypoint &ep, Label const &label)
 
 Timeout_scheduler &Timer::Connection::_switch_to_timeout_framework_mode()
 {
+	/*
+	 * Threads that create their first timeouts at the same time must not
+	 * construct the scheduler twice: the second would drop the timeouts
+	 * that were scheduled at the first
+	 */
+	Mutex::Guard guard(_mutex);
+
 	if (_timeout_scheduler.constructed())
 		return *_timeout_scheduler;
 

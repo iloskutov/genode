@@ -1,0 +1,55 @@
+#
+# Timed sleeps of pthreads while threads come and go (the retry loop of a
+# daemon): fails when a sleep's timeout never fires
+#
+
+# ROUNDS=<n> in the environment, e.g. a few to repeat the start often
+set rounds 3000
+if {[info exists ::env(ROUNDS)]} { set rounds $::env(ROUNDS) }
+
+build {
+	core init timer lib/ld lib/libc lib/vfs lib/posix lib/libm
+	test/libc_pthread_sleep
+}
+
+create_boot_directory
+
+install_config "
+config
++ parent-provides
+  + service CPU
+  + service LOG
+  + service PD
+  + service RM
+  + service ROM
+  + service IRQ
+  + service IO_MEM
+  + service IO_PORT
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 200 | ram: 4M
+
++ start timer
+  + provides | + service Timer
+
++ start test | caps: 1000 | ram: 16M
+  + binary test-libc_pthread_sleep
+  + config
+    + vfs | + dir dev | + log
+    + libc | stdout: /dev/log | stderr: /dev/log
+    + pthread | placement: all-cpus
+    + arg test-libc_pthread_sleep
+    + arg $rounds
+-
+"
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic -smp 4 "
+
+# a round takes about 115 ms
+run_genode_until {.*rounds done.*\n} [expr $rounds * 115 / 1000 + 60]

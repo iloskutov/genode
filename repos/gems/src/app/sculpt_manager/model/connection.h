@@ -61,6 +61,7 @@ struct Sculpt::Connection : List_model<Connection>::Element
 		case Service::Type::RECORD:      return "Record";
 		case Service::Type::DMA:         return "Device memory access";
 		case Service::Type::ANDROID_CHARDEV: return "Android device nodes";
+		case Service::Type::ANDROID_BINDER:  return "Android binder services";
 		case Service::Type::UNDEFINED:   break;
 		}
 		return "<undefined>";

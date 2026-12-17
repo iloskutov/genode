@@ -29,7 +29,7 @@ struct Sculpt::Service
 		AUDIO_IN, AUDIO_OUT, BLOCK, EVENT, CAPTURE, FS, NIC, GUI, GPU,
 		RM, IO_MEM, IO_PORT, IRQ, REPORT, ROM, TERMINAL, TRACE, USB, RTC, I2C,
 		PLATFORM, PIN_STATE, PIN_CONTROL, VM, PD, UPLINK, PLAY, RECORD,
-		DMA, USB_HOST, ANDROID_CHARDEV, UNDEFINED };
+		DMA, USB_HOST, ANDROID_CHARDEV, ANDROID_BINDER, UNDEFINED };
 
 	enum class Match_label { EXACT, LAST, FS };
 
@@ -73,6 +73,7 @@ struct Sculpt::Service
 		case Type::RECORD:      return "record";
 		case Type::DMA:         return "dma";
 		case Type::ANDROID_CHARDEV: return "android_chardev";
+		case Type::ANDROID_BINDER:  return "android_binder";
 		case Type::UNDEFINED:   break;
 		}
 		return "undefined";
@@ -115,6 +116,7 @@ struct Sculpt::Service
 		case Type::RECORD:      return "Record";
 		case Type::DMA:         return "Dma";
 		case Type::ANDROID_CHARDEV: return "Android_chardev";
+		case Type::ANDROID_BINDER:  return "Android_binder";
 		case Type::UNDEFINED:   break;
 		}
 		return "undefined";

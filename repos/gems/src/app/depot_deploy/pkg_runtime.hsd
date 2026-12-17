@@ -59,6 +59,7 @@ schema runtime
   + node trace
   + node vm
   + node android_chardev
+  + node android_binder
 
 + node requires
   + node | category: service

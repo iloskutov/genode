@@ -47,16 +47,21 @@ void Entrypoint::Signal_proxy_component::signal()
 	 * Try to dispatch one pending signal picked-up by the signal-proxy thread.
 	 * Note, we handle only one signal here to ensure fairness between RPCs and
 	 * signals.
+	 *
+	 * The signal is released before the progress handler runs: it holds the
+	 * context's destroy mutex, and the handler may destroy the context, e.g.,
+	 * the libc closing a pipe of the VFS on behalf of another thread.
 	 */
+	{
+		Signal sig = ep._sig_rec->pending_signal();
 
-	Signal sig = ep._sig_rec->pending_signal();
+		if (sig.valid()) {
+			ep._dispatch_signal(sig);
 
-	if (sig.valid()) {
-		ep._dispatch_signal(sig);
-
-		if (sig.context()->level() == Signal_context::Level::Io) {
-			/* trigger the progress handler */
-			io_progress = true;
+			if (sig.context()->level() == Signal_context::Level::Io) {
+				/* trigger the progress handler */
+				io_progress = true;
+			}
 		}
 	}
 

@@ -1,0 +1,90 @@
+#
+# mmap of a file of a file-system session: MAP_PRIVATE copies the content
+#
+#   FS=ram      the VFS server with a RAM file system, default
+#   FS=lx_ext4  the VFS server with Linux's ext4 (repository muesli) on an
+#               ext4 volume in RAM (vfs_block), as MüesliOS' store
+#
+
+set fs ram
+if {[info exists ::env(FS)]} { set fs $::env(FS) }
+
+switch $fs {
+	ram {
+		set fs_build  {}
+		set vfs_start {+ start vfs | ram: 16M
+  + provides | + service File_system
+  + config
+    + vfs | + ram
+    + default-policy | root: / | writeable: yes}
+	}
+	lx_ext4 {
+		set fs_build  {lib/vfs_lx_ext4 lib/vfs_import server/vfs_block}
+		set vfs_start {+ start vfs_block | caps: 200 | ram: 80M
+  + provides | + service Block
+  + config
+    + vfs
+      + ram
+      + import | + rom | name: disk.img
+    + default-policy | file: /disk.img | block_size: 4096 | writeable: yes
+
++ start vfs | caps: 3000 | ram: 512M
+  + provides | + service File_system
+  + config
+    + vfs | + lx_ext4 | label: disk | writeable: yes
+    + default-policy | root: / | writeable: yes}
+	}
+	default { puts stderr "unknown FS '$fs'"; exit 1 }
+}
+
+build [list core init timer lib/ld lib/libc lib/vfs lib/posix lib/libm server/vfs \
+            test/libc_mmap_fs {*}$fs_build]
+
+create_boot_directory
+
+install_config [subst {
+config
++ parent-provides
+  + service CPU
+  + service LOG
+  + service PD
+  + service RM
+  + service ROM
+  + service IRQ
+  + service IO_MEM
+  + service IO_PORT
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 200 | ram: 4M
+
++ start timer
+  + provides | + service Timer
+
+$vfs_start
+
++ start test | caps: 300 | ram: 64M
+  + binary test-libc_mmap_fs
+  + config
+    + vfs
+      + dir dev | + log
+      + dir fs  | + fs
+    + libc | stdout: /dev/log | stderr: /dev/log
+-
+}]
+
+if {$fs == "lx_ext4"} {
+	set image [run_dir]/genode/disk.img
+	exec rm -f $image
+	exec mkfs.ext4 -q -F -b 4096 -O ^metadata_csum,^metadata_csum_seed,^orphan_file,uninit_bg \
+	               -E lazy_itable_init=0,lazy_journal_init=0 $image 64M
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic "
+
+run_genode_until {.*test (succeeded|failed).*\n} 60

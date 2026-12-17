@@ -1956,8 +1956,28 @@ void *Libc::Fs::mmap(File_descriptor &fd, void *addr_in, ::size_t length,
 		size_t read_offset = offset;
 		char *read_addr = (char *)addr;
 
+		/*
+		 * A file is read blocking, also with O_NONBLOCK, which POSIX
+		 * ignores for regular files: 'pread' of such a descriptor
+		 * would fail while the content is not yet available.
+		 */
+		auto pread_blocking = [&] (char *dst, size_t count, size_t pos) -> ssize_t
+		{
+			if (!fd.open_file_ptr)
+				return ::pread(fd.libc_fd, dst, count, pos);
+
+			Open_file &of = *fd.open_file_ptr;
+			Mutex::Guard guard(fd.mutex);
+
+			uint64_t const saved_pos = of.pos;
+			of.pos = pos;
+			ssize_t const result = read(of, dst, count, false);
+			of.pos = saved_pos;
+			return result;
+		};
+
 		while (read_remain > 0) {
-			ssize_t length_read = ::pread(fd.libc_fd, read_addr, read_remain, read_offset);
+			ssize_t length_read = pread_blocking(read_addr, read_remain, read_offset);
 			if (length_read < 0) { /* error */
 				error("mmap could not obtain file content");
 				::munmap(addr, length);

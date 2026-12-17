@@ -146,10 +146,19 @@ void Native_pd_component::_start(Dataspace_component &ds)
 		{ "HOME=",              get_env("HOME") },
 		{ "LD_LIBRARY_PATH=",   get_env("LD_LIBRARY_PATH") },
 		{ "XDG_RUNTIME_DIR=",   get_env("XDG_RUNTIME_DIR") },
+		{ "WAYLAND_DEBUG=",     get_env("WAYLAND_DEBUG") },
 	};
-	char const *env[] = { env_strings[0].string(), env_strings[1].string(),
-	                      env_strings[2].string(), env_strings[3].string(),
-	                      env_strings[4].string(), nullptr };
+	enum { FIXED = sizeof(env_strings)/sizeof(env_strings[0]), MAX_SDL = 8 };
+	char const *env[FIXED + MAX_SDL + 1] { };
+	unsigned n = 0;
+	for (; n < FIXED; n++)
+		env[n] = env_strings[n].string();
+
+	/* the SDL_* variables (hints of SDL, e.g., for fb_sdl) as they are */
+	for (char **curr = lx_environ; curr && *curr && n < FIXED + MAX_SDL; curr++)
+		if (Genode::strcmp(*curr, "SDL_", 4) == 0)
+			env[n++] = *curr;
+	env[n] = nullptr;
 
 	/* prefix name of Linux program (helps killing some zombies) */
 	using Pname = String<Session::Label::capacity() + 9>;

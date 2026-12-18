@@ -437,17 +437,40 @@ void Slab::_free(void *addr)
 	_total_avail++;
 
 	/*
-	 * Release completely free slab blocks if the total number of free slab
+	 * Keep the blocks with free entries right after '_curr_sb', where
+	 * 'try_alloc' looks for them: a block that was full goes there. Making
+	 * it '_curr_sb' instead would leave the full blocks between it and the
+	 * other blocks with free entries, which 'try_alloc' would have to skip,
+	 * a walk that grows with the number of blocks.
+	 */
+	if (block.avail() == 1 && &block != _curr_sb && &block != _curr_sb->next) {
+		block.prev->next = block.next;
+		block.next->prev = block.prev;
+
+		block.prev = _curr_sb;
+		block.next = _curr_sb->next;
+		_curr_sb->next->prev = &block;
+		_curr_sb->next = &block;
+	}
+
+	/*
+	 * Release a completely free slab block if the total number of free slab
 	 * entries exceeds the capacity of two slab blocks. This way we keep
 	 * a modest amount of available entries around so that thrashing effects
 	 * are mitigated.
 	 */
-	_curr_sb = &block;
-	while (_total_avail > 2*_entries_per_block
+	if (_total_avail > 2*_entries_per_block
 	 && _num_blocks > 1
-	 && _curr_sb->avail() == _entries_per_block
+	 && block.avail() == _entries_per_block
 	 && _backing_store) {
-		_free_curr_sb();
+
+		if (&block == _curr_sb) {
+			_free_curr_sb();
+			return;
+		}
+		block.prev->next = block.next;
+		block.next->prev = block.prev;
+		_release_backing_store(&block);
 	}
 }
 

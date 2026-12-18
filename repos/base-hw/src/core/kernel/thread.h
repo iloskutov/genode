@@ -107,6 +107,11 @@ class Kernel::Thread : private Kernel::Object, public Cpu_context, private Timeo
 		/* a restart came before the thread's stop: the stop returns at once */
 		bool                   _restart_pending          { false };
 
+		/* all threads, for the dump */
+		using All_element = Genode::List_element<Thread>;
+		All_element _all_le { this };
+		static Genode::List<All_element> &_all();
+
 		/**
 		 * Switch from an inactive state to the active state
 		 */
@@ -237,6 +242,15 @@ class Kernel::Thread : private Kernel::Object, public Cpu_context, private Timeo
 		       char const *const label);
 
 		virtual ~Thread();
+
+		/**
+		 * Print the state of all threads to the kernel log
+		 *
+		 * Called with the kernel lock held, or by a CPU that has waited
+		 * for it for more than a second: its holder is then stuck, the
+		 * threads do not change.
+		 */
+		static void dump_all();
 
 
 		/**************************

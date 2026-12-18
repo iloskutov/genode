@@ -121,6 +121,9 @@ class Kernel::Ipc_node
 		 * Return whether this IPC node is waiting for messages
 		 */
 		bool waiting() const { return _in.waiting(); }
+
+		/* for the kernel's thread dump */
+		void print_state(Genode::Output &) const;
 };
 
 #endif /* _CORE__KERNEL__IPC_NODE_H_ */

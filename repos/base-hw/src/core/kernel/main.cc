@@ -90,6 +90,8 @@ void Kernel::Main::_handle_kernel_entry(Cpu_state &state)
 	Cpu::Context *context = nullptr;
 	bool load_former_state = true;
 
+	Cpu::with_current([&] (Cpu &cpu) { cpu.entry_state = &state; });
+
 	_mutex.execute_exclusive(
 		[&] () {
 			Cpu::with_current([&] (Cpu &cpu) {
@@ -103,6 +105,7 @@ void Kernel::Main::_handle_kernel_entry(Cpu_state &state)
 
 				load_former_state = change == Cpu::Context_change::UNCHANGED;
 				context = &cpu.current_context();
+				cpu.entry_state = nullptr;
 			});
 		},
 		[&] () { Cpu::with_current([&] (Cpu &cpu) { cpu.panic(state); });

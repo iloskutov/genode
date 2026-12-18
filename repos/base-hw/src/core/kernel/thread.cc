@@ -714,7 +714,7 @@ Thread::Thread(Cpu &cpu, Pd &pd)
 	_state         { AWAITS_START },
 	_label         { "idle" },
 	regs           { true, cpu }
-{ }
+{ _all().insert(&_all_le); }
 
 
 Thread::Thread(Cpu &cpu, Pd &pd, char const *const label)
@@ -726,7 +726,7 @@ Thread::Thread(Cpu &cpu, Pd &pd, char const *const label)
 	_state         { AWAITS_START },
 	_label         { label },
 	regs           { true, cpu }
-{ }
+{ _all().insert(&_all_le); }
 
 
 Thread::Thread(Cpu &cpu,
@@ -741,10 +741,71 @@ Thread::Thread(Cpu &cpu,
 	_state         { AWAITS_START },
 	_label         { label },
 	regs           { false, cpu }
-{ }
+{ _all().insert(&_all_le); }
 
 
-Thread::~Thread() { _ipc_free_recv_caps(); }
+Thread::~Thread()
+{
+	_all().remove(&_all_le);
+	_ipc_free_recv_caps();
+}
+
+
+Genode::List<Thread::All_element> &Thread::_all()
+{
+	static Genode::List<All_element> list { };
+	return list;
+}
+
+
+void Thread::dump_all()
+{
+	struct Line
+	{
+		Thread const &t;
+
+		void print(Genode::Output &out) const
+		{
+			static char const *states[] {
+				"?", "active", "awaits-start", "awaits-ipc", "awaits-restart",
+				"awaits-signal", "awaits-signal-context-kill", "dead" };
+			static char const *listing[] { "unready", "listed", "ready" };
+
+			Genode::print(out, "[", t, "] cpu ", t.cpu_id(), ", ",
+			              states[t._state]);
+			if (t._paused)                           Genode::print(out, " paused");
+			if (t._restart_pending)                  Genode::print(out, " restart-pending");
+			if (t._exception_state != NO_EXCEPTION)  Genode::print(out, " exception");
+			Genode::print(out, ", ", listing[t.listing()]);
+
+			/*
+			 * The registers of a thread are saved when it is switched
+			 * away from: the ip of a thread that keeps running is that of
+			 * its last switch. Of the thread a CPU runs, the CPU's kernel
+			 * entry has the live one.
+			 */
+			Cpu &cpu = t._cpu();
+			if (&cpu.current_context() == static_cast<Cpu_context const *>(&t)) {
+				Cpu_state const * const entry = cpu.entry_state;
+				if (entry)
+					Genode::print(out, ", current in kernel entry at ip ",
+					              Genode::Hex(entry->ip));
+				else
+					Genode::print(out, ", current");
+			}
+			Genode::print(out, ", ip at last switch ", Genode::Hex(t.regs->ip));
+			if (Cpu_context const *dst = t.helping_target())
+				Genode::print(out, ", helps [", *static_cast<Thread const *>(dst), "]");
+			Genode::print(out, ", ipc ");
+			t._ipc_node.print_state(out);
+		}
+	};
+
+	Genode::raw("--- kernel threads ---");
+	for (All_element *e = _all().first(); e; e = e->next())
+		Genode::raw(Line { *e->object() });
+	Genode::raw("--- end of kernel threads ---");
+}
 
 
 void Thread::print(Genode::Output &out) const

@@ -114,6 +114,11 @@ class Kernel::Cpu_context : private Scheduler::Context
 
 		using Scheduler::Context::execution_time;
 
+		/* for the kernel's thread dump */
+		using Scheduler::Context::listing;
+		Cpu_context const *helping_target() const {
+			return static_cast<Cpu_context const *>(Context::destination()); }
+
 		/*
 		 * Id in the records of context switches
 		 * (Cpu_control::Sched_trace), set by core before the context runs

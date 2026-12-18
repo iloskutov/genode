@@ -123,3 +123,19 @@ Ipc_node::~Ipc_node()
 		item.object()._cancel_send();
 	});
 }
+
+
+void Ipc_node::print_state(Genode::Output &out) const
+{
+	static char const *in[]  { "ready", "wait", "reply", "reply-no-sender", "destruct" };
+	static char const *outs[] { "ready", "send", "destruct" };
+
+	Genode::print(out, "in ", in[_in.state], ", out ", outs[_out.state]);
+	if (_out.state == Out::SEND && _out.node)
+		Genode::print(out, " to [", _out.node->_thread, "]");
+
+	unsigned n = 0;
+	_in.queue.for_each([&] (Queue_item const &) { n++; });
+	if (n)
+		Genode::print(out, ", ", n, " callers queued");
+}

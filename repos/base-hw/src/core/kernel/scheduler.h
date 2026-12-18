@@ -209,6 +209,10 @@ class Kernel::Scheduler
 
 				bool ready() const { return _state != UNREADY; }
 
+				/* for the kernel's thread dump */
+				unsigned listing() const { return _state; }
+				Context const *destination() const { return _destination; }
+
 				bool equal_group(Context const &other) const {
 					return _id.value == other._id.value; }
 

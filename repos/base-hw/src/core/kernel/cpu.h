@@ -48,6 +48,12 @@ class Kernel::Cpu : public Board::Cpu, private Irq::Pool,
 
 	private:
 
+		/*
+		 * Noncopyable
+		 */
+		Cpu(Cpu const &);
+		Cpu &operator = (Cpu const &);
+
 		friend class Cpu_context;
 
 		/**
@@ -172,6 +178,13 @@ class Kernel::Cpu : public Board::Cpu, private Irq::Pool,
 
 		Id id() const { return _id; }
 		Scheduler &scheduler() { return _scheduler; }
+
+		/*
+		 * The state of the current context at the kernel entry the CPU
+		 * handles, from the entry to the end of its locked part: the
+		 * live frame of a thread in the kernel, for the thread dump
+		 */
+		Cpu_state * volatile entry_state = nullptr;
 
 		Irq::Pool &irq_pool() { return *this; }
 

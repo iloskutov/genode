@@ -79,6 +79,17 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 		 */
 		File_system::seek_off_t _file_seek = 0;
 
+		/*
+		 * State of a read: it waits for the acknowledgement of its packet,
+		 * not for a change of the offset, which a read that finds less
+		 * than expected does not bring. A rewrite of the file may shorten
+		 * it after its size was taken, its change notification comes with
+		 * the next version.
+		 */
+		bool _reading    = false;
+		bool _read_acked = false;
+		bool _read_short = false;
+
 		/**
 		 * Dataspace exposed as ROM module to the client
 		 */
@@ -110,6 +121,14 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 		{
 			using namespace File_system;
 
+			/* a notification meanwhile leaves the size of this read alone */
+			struct Reading
+			{
+				bool &reading;
+				Reading(bool &reading) : reading(reading) { reading = true; }
+				~Reading() { reading = false; }
+			} reading { _reading };
+
 			Genode::Path<PATH_MAX_LEN> dir_path(_file_path);
 			dir_path.strip_last_element();
 			Genode::Path<PATH_MAX_LEN> file_name(_file_path);
@@ -126,6 +145,12 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 			Sessions::Element read_elem(
 				*this, _sessions, Sessions::Id{_file_handle.value});
 			/* ...but only for the lifetime of this procedure */
+
+			/*
+			 * A change during the read is a later version: it must still be
+			 * notified, also to a client that installs its handler later
+			 */
+			Version const version = _curr_version;
 
 			_file_seek = 0;
 			_file_size = _fs.status(_file_handle).size;
@@ -164,19 +189,25 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 					       File_system::Packet_descriptor::READ,
 					       chunk_size, _file_seek);
 
+				_read_acked = false;
+				_read_short = false;
 				source.submit_packet(packet);
 
 				/*
 				 * Process the global signal handler until we got a response
-				 * for the read request (indicated by a change of the seek
-				 * position).
+				 * for the read request
 				 */
-				File_system::seek_off_t const orig_file_seek = _file_seek;
-				while (_file_seek == orig_file_seek)
+				while (!_read_acked)
 					_env.ep().wait_and_dispatch_one_io_signal();
+
+				/* the file got shorter, the content is what was read */
+				if (_read_short) {
+					_file_size = _file_seek;
+					break;
+				}
 			}
 
-			_handed_out_version = _curr_version;
+			_handed_out_version = version;
 			return true;
 		}
 
@@ -205,6 +236,12 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 			using namespace File_system;
 
 			if (_sigh.valid() && _curr_version.value != _handed_out_version.value) {
+
+				/* a read in progress keeps its size, the client reads anew */
+				if (_reading) {
+					Signal_transmitter(_sigh).submit();
+					return;
+				}
 
 				/* notify if the file exists and is not empty */
 				try {
@@ -306,14 +343,16 @@ class Fs_rom::Rom_session_component : public  Rpc_object<Rom_session>
 				if (!(packet.handle() == _file_handle))
 					return;
 
-				if (packet.position() > _file_seek || _file_seek >= _file_size) {
-					error("bad packet seek position");
-					_realloc_and_seal(0);
-					_file_seek = 0;
+				_read_acked = true;
+
+				size_t const n = (packet.position() == _file_seek && _file_seek < _file_size)
+				               ? min(packet.length(), (size_t)(_file_size - _file_seek)) : 0;
+
+				if (n == 0) {
+					_read_short = true;
 					return;
 				}
 
-				size_t const n = min(packet.length(), (size_t)(_file_size - _file_seek));
 				void *dst = _file_ds.local_addr<char>()+_file_seek;
 				memcpy(dst, _fs.tx()->packet_content(packet), n);
 				cache_coherent((addr_t)dst, n);

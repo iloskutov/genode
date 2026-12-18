@@ -1,0 +1,68 @@
+#
+# fs_rom serving a report that fs_report rewrites all the time
+# (src/test/fs_rom_rewrite): the ROM must keep answering
+#
+
+build { core init lib/ld lib/vfs timer
+        server/vfs server/fs_rom server/fs_report test/fs_rom_rewrite }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service LOG
+  + service RM
+  + service CPU
+  + service PD
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 200 | ram: 4M
+
++ start timer
+  + provides | + service Timer
+
++ start fs | ram: 16M
+  + binary vfs
+  + provides | + service File_system
+  + config
+    + vfs | + ram
+    + default-policy | root: / | writeable: yes
+
++ start fs_report | ram: 4M
+  + provides | + service Report
+  + config | + vfs | + fs
+  + route
+    + service File_system | + child fs
+    + any-service         | + parent
+
++ start fs_rom | ram: 4M
+  + provides | + service ROM
+  + route
+    + service File_system | + child fs
+    + any-service         | + parent
+
++ start test-fs_rom_rewrite | ram: 16M
+  + route
+    + service ROM | label: rewrite | + child fs_rom | label: test-fs_rom_rewrite/rewrite
+    + service Report              | + child fs_report
+    + service Timer               | + child timer
+    + any-service                 | + parent
+-
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic"
+
+run_genode_until {.*--- test done ---.*\n} 150
+
+if {[regexp {Error: } $output]} {
+	puts "Test failed"
+	exit 1
+}

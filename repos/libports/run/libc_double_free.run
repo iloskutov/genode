@@ -1,0 +1,42 @@
+#
+# A double free in a pthread is reported and ignored (src/test/libc_double_free)
+#
+
+build { core init lib/ld lib/libc lib/libm lib/posix lib/vfs test/libc_double_free }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service LOG
+  + service RM
+  + service CPU
+  + service PD
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 200 | ram: 4M
+
++ start test-libc_double_free
+  + config
+    + vfs | + dir dev | + log
+    + libc | stdout: /dev/log | stderr: /dev/log
+-
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic"
+
+run_genode_until {--- test (succeeded|failed) ---.*\n} 30
+
+if {![regexp {test succeeded} $output]
+ || [regexp -all {double free or corrupted allocation} $output] != 5} {
+	puts "Test failed"
+	exit 1
+}

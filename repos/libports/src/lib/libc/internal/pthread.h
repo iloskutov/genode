@@ -30,6 +30,7 @@
 #include <internal/types.h>
 #include <internal/monitor.h>
 #include <internal/timer.h>
+#include <internal/malloc_cache.h>
 
 namespace Libc {
 
@@ -194,6 +195,7 @@ struct Libc::Pthread : Noncopyable
 			                                 start_routine, arg,
 			                                 _stack_addr, _stack_size, this))
 		{
+			malloc_cache.enabled = true;
 			pthread_cleanup().cleanup();
 		}
 
@@ -234,6 +236,7 @@ struct Libc::Pthread : Noncopyable
 		void exit(void *retval) __attribute__((noreturn))
 		{
 			while (cleanup_pop(1)) { }
+			flush_malloc_cache(malloc_cache);
 			_retval = retval;
 			cancel();
 
@@ -252,6 +255,11 @@ struct Libc::Pthread : Noncopyable
 		size_t  stack_size() const { return _stack_size; }
 
 		static Pthread *myself();
+
+		/* true once 'myself' may be called */
+		static bool tls_support() { return _stack_virtual_base_mask != 0; }
+
+		Malloc_cache malloc_cache { };
 
 		/*
 		 * Push a cleanup handler to the cancellation cleanup stack.

@@ -17,6 +17,7 @@
 
 /* libc-internal includes */
 #include <internal/kernel.h>
+#include <internal/cloned_malloc_heap_range.h>
 
 
 extern char **environ;
@@ -27,6 +28,9 @@ Genode::size_t Component::stack_size() { return Libc::Component::stack_size(); }
 
 void Component::construct(Genode::Env &env)
 {
+	/* before anything else attaches memory where the parent's heap is */
+	Libc::reserve_cloned_malloc_heap_ranges(env);
+
 	/* initialize the global pointer to environment variables */
 	static char *null_env = nullptr;
 	if (!environ) environ = &null_env;

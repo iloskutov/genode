@@ -13,6 +13,12 @@
 
 enum { MAX_COUNT = 100 };
 
+/*
+ * Allocations of 64 KiB or more are a range of the heap each: the child
+ * must get more ranges than any fixed limit of the clone
+ */
+enum { BIG_COUNT = 300, BIG_SIZE = 64*1024 };
+
 int main(int, char **argv)
 {
 	printf("--- test-fork started ---\n");
@@ -29,6 +35,12 @@ int main(int, char **argv)
 	enum { ARGV0_SIZE = 100 };
 	static char parent_argv0[ARGV0_SIZE];
 	strncpy(parent_argv0, argv[0], ARGV0_SIZE - 1);
+
+	static unsigned char *big[BIG_COUNT];
+	for (unsigned i = 0; i < BIG_COUNT; i++) {
+		big[i] = (unsigned char *)malloc(BIG_SIZE);
+		memset(big[i], (int)(i & 0xff), BIG_SIZE);
+	}
 
 	pid_t fork_ret = fork();
 	if (fork_ret < 0) {
@@ -72,6 +84,14 @@ int main(int, char **argv)
 			printf("Error: unexpected content on the child's heap\n");
 			return -1;
 		}
+
+		for (unsigned i = 0; i < BIG_COUNT; i++)
+			for (unsigned j = 0; j < BIG_SIZE; j++)
+				if (big[i][j] != (i & 0xff)) {
+					printf("Error: unexpected content of big allocation %u\n", i);
+					return -1;
+				}
+		printf("heap: %u big allocations as in the parent\n", (unsigned)BIG_COUNT);
 
 		{
 			char c = 0;
@@ -135,7 +155,12 @@ int main(int, char **argv)
 	}
 
 	printf("pid %d: parent waits for child exit\n", getpid());
-	waitpid(fork_ret, nullptr, 0);
+	int status = 0;
+	waitpid(fork_ret, &status, 0);
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		printf("Error: child exited with status %d\n", status);
+		return -1;
+	}
 
 	printf("--- parent done ---\n");
 	return 0;

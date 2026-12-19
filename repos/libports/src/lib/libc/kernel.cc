@@ -281,6 +281,125 @@ void Libc::Kernel::_handle_user_interrupt()
 }
 
 
+namespace {
+
+	/*
+	 * A range attached by 'reserve_cloned_malloc_heap_ranges' keeps this
+	 * record at its start until 'take_reserved_cloned_malloc_heap_range'
+	 * takes it, before the parent's content is copied in: there is no
+	 * limit to the number of ranges (each allocation of 64 KiB or more
+	 * is a range of its own), and nothing to construct at the start (a
+	 * static constructor of libc would fail the components that load libc
+	 * without being libc components, e.g. the VFS server with a plugin
+	 * that needs libc).
+	 */
+	struct Reserved_heap_range
+	{
+		Reserved_heap_range             *next;
+		Genode::Region_map::Range        range;
+		Genode::Ram_dataspace_capability ds;
+
+		Reserved_heap_range(Reserved_heap_range *next, Genode::Region_map::Range range,
+		                    Genode::Ram_dataspace_capability ds)
+		: next(next), range(range), ds(ds) { }
+	};
+
+	Reserved_heap_range *_reserved_heap_ranges = nullptr;
+
+	void _reserve_heap_range(Genode::Env &env, Genode::Region_map::Range const range)
+	{
+		using namespace Genode;
+
+		if (range.num_bytes < sizeof(Reserved_heap_range))
+			return;
+
+		env.ram().try_alloc(range.num_bytes).with_result(
+			[&] (Ram::Allocation &a) {
+				env.rm().attach(a.cap, {
+					.size       = { },
+					.offset     = { },
+					.use_at     = true,
+					.at         = range.start,
+					.executable = { },
+					.writeable  = true
+				}).with_result(
+					[&] (Env::Local_rm::Attachment &attachment) {
+						attachment.deallocate = false;
+						a.deallocate = false;
+						_reserved_heap_ranges = construct_at<Reserved_heap_range>(
+							(void *)range.start, _reserved_heap_ranges, range, a.cap); },
+					[&] (Env::Local_rm::Error) { });
+			},
+			[&] (Ram::Error) { });
+	}
+}
+
+
+void Libc::reserve_cloned_malloc_heap_ranges(Genode::Env &env)
+{
+	using Range = Region_map::Range;
+
+	/*
+	 * The ranges are read in chunks, and the config is detached before
+	 * the ranges of a chunk are attached: the config ROM may itself be
+	 * attached at one of them.
+	 */
+	enum { CHUNK = 256 };
+	Range ranges[CHUNK];
+
+	for (unsigned done = 0; ; ) {
+
+		unsigned count = 0, seen = 0;
+		bool     more  = false;
+		{
+			Attached_rom_dataspace const config { env, "config" };
+
+			config.node().with_sub_node("libc", [&] (Node const &libc) {
+				if (!libc.attribute_value("cloned", false))
+					return;
+
+				libc.for_each_sub_node("heap", [&] (Node const &node) {
+					if (seen++ < done)
+						return;
+					if (count == CHUNK) {
+						more = true;
+						return;
+					}
+					ranges[count++] = Range {
+						.start     = node.attribute_value("at",   0UL),
+						.num_bytes = node.attribute_value("size", 0UL) }; });
+			}, [&] { });
+		}
+
+		for (unsigned i = 0; i < count; i++)
+			_reserve_heap_range(env, ranges[i]);
+
+		if (!more)
+			return;
+
+		done += count;
+	}
+}
+
+
+Genode::Ram_dataspace_capability
+Libc::take_reserved_cloned_malloc_heap_range(Region_map::Range const range)
+{
+	for (Reserved_heap_range **r = &_reserved_heap_ranges; *r; r = &(*r)->next) {
+		Reserved_heap_range &reserved = **r;
+		if (reserved.range.start != range.start
+		 || reserved.range.num_bytes != range.num_bytes)
+			continue;
+
+		Ram_dataspace_capability const ds = reserved.ds;
+		*r = reserved.next;
+		reserved.~Reserved_heap_range();
+		return ds;
+	}
+	return { };
+}
+
+
 void Libc::Kernel::_clone_state_from_parent()
 {
 	using Range = Region_map::Range;

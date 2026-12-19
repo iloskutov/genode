@@ -1,4 +1,4 @@
-runtime | ram: 32M | caps: 500 | binary: test-fork
+runtime | ram: 96M | caps: 1500 | binary: test-fork
 
 + requires | + timer
 

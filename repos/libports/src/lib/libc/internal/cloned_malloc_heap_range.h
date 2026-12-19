@@ -20,7 +20,22 @@
 /* libc-internal includes */
 #include <internal/clone_session.h>
 
-namespace Libc { struct Cloned_malloc_heap_range; }
+namespace Libc {
+
+	struct Cloned_malloc_heap_range;
+
+	/**
+	 * Attach memory at the parent's heap ranges, first of all in a forked
+	 * child, before the setup of libc can occupy these addresses
+	 */
+	void reserve_cloned_malloc_heap_ranges(Genode::Env &);
+
+	/**
+	 * Dataspace of the range attached by 'reserve_cloned_malloc_heap_ranges',
+	 * invalid if there is none
+	 */
+	Ram_dataspace_capability take_reserved_cloned_malloc_heap_range(Region_map::Range);
+}
 
 
 struct Libc::Cloned_malloc_heap_range
@@ -36,8 +51,13 @@ struct Libc::Cloned_malloc_heap_range
 
 	Cloned_malloc_heap_range(Ram_allocator &ram, Env::Local_rm &rm, Range const range)
 	:
-		ram(ram), rm(rm), ds(ram.alloc(range.num_bytes)), range(range)
+		ram(ram), rm(rm), ds(take_reserved_cloned_malloc_heap_range(range)), range(range)
 	{
+		if (ds.valid())
+			return;
+
+		ds = ram.alloc(range.num_bytes);
+
 		using Error = Env::Local_rm::Error;
 		rm.attach(ds, {
 			.size       = { },

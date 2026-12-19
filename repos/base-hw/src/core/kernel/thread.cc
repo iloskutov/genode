@@ -720,7 +720,7 @@ Thread::Thread(Cpu &cpu, Pd &pd)
 Thread::Thread(Cpu &cpu, Pd &pd, char const *const label)
 :
 	Kernel::Object { *this },
-	Cpu_context    { cpu, Scheduler::Group_id::BACKGROUND },
+	Cpu_context    { cpu, Scheduler::Group_id::DRIVER },
 	_ipc_node      { *this },
 	_pd            { pd },
 	_state         { AWAITS_START },

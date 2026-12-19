@@ -1,0 +1,34 @@
+#
+# Calls to core from one CPU while another thread keeps core's CPU busy:
+# core must answer without waiting behind the busy thread
+# (src/test/core_call_latency)
+#
+
+assert {[have_spec hw]}
+assert {[have_include power_on/qemu]}
+
+build { core init lib/ld test/core_call_latency }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service LOG
+  + service PD
+  + service CPU
+  + service ROM
+
++ default-route
+  + any-service
+    + parent
+
++ start test-core_call_latency | caps: 100 | ram: 2M
+-
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic -smp 4"
+
+run_genode_until {.*--- test (succeeded|failed) ---.*\n} 120

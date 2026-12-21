@@ -864,19 +864,28 @@ struct Vfs_server::Directory : Io_node
 				.writeable = attr.writeable
 			});
 
-			file.attach().with_error([&] (Vfs::File_handle::Attach_error e) {
-				using Error = Vfs::File_handle::Attach_error;
-				switch (e) {
-				case Error::RETRY:
+			using Error = Vfs::File_handle::Attach_error;
+			bool  failed = false;
+			Error error  = Error::DENIED;
+			file.attach().with_error([&] (Error e) {
+				if (e == Error::RETRY) {
 					warning("file ", attr.path, " not yet attached when opened");
-					break;
-				case Error::DENIED:      throw Lookup_failed();
-				case Error::OUT_OF_RAM:  throw Out_of_ram();
-				case Error::OUT_OF_CAPS: throw Out_of_caps();
+					return;
 				}
+				failed = true;
+				error  = e;
 			});
 
-			return file.id();
+			if (!failed)
+				return file.id();
+
+			/* a file that cannot be opened must not stay in the session's heap */
+			destroy(alloc, &file);
+			switch (error) {
+			case Error::OUT_OF_RAM:  throw Out_of_ram();
+			case Error::OUT_OF_CAPS: throw Out_of_caps();
+			default:                 throw Lookup_failed();
+			}
 		}
 
 		/**

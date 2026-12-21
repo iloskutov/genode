@@ -635,6 +635,7 @@ class Vfs_server::Session_component : private Session_resources,
 					return Watch_handle { node.id().value };
 				},
 				[&] (Alloc_error e) {
+					destroy(_alloc, &node);
 					if (e == Alloc_error::OUT_OF_RAM)  throw Out_of_ram();
 					if (e == Alloc_error::OUT_OF_CAPS) throw Out_of_caps();
 					warning("unable to watch ", path_str);

@@ -1,0 +1,59 @@
+#
+# fs_rom serving the ROM of a missing file to sessions opened one after
+# another (src/test/fs_rom_missing): fs_rom must not run out of RAM
+#
+
+build { core init lib/ld lib/vfs timer
+        server/vfs server/fs_rom test/fs_rom_missing }
+
+create_boot_directory
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service LOG
+  + service RM
+  + service CPU
+  + service PD
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ default | caps: 200 | ram: 4M
+
++ start timer
+  + provides | + service Timer
+
++ start fs | ram: 16M
+  + binary vfs
+  + provides | + service File_system
+  + config
+    + vfs | + ram
+    + default-policy | root: / | writeable: yes
+
++ start fs_rom | ram: 1M
+  + provides | + service ROM
+  + route
+    + service File_system | + child fs
+    + any-service         | + parent
+
++ start test-fs_rom_missing | ram: 4M
+  + route
+    + service ROM | label: missing | + child fs_rom
+    + any-service                  | + parent
+-
+}
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic"
+
+run_genode_until {.*--- test done ---.*\n} 120
+
+if {[regexp {Error: |requests resources} $output]} {
+	puts "Test failed"
+	exit 1
+}

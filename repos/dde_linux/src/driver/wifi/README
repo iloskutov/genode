@@ -81,7 +81,9 @@ node features the following attributes.
 
 * :scan_interval: sets the time interval in seconds in which scan
   operations are requested and is used when not already connected
-  to a network. The default is 5 seconds.
+  to a network. The default is 5 seconds. The value 0 disables these
+  scans, the supplicant still looks for the configured networks. When
+  changed from 0 to an interval, the first scan is requested at once.
 
 * :update_quality_interval: sets the time interval in which the current
   signal quality of the connected access point is updated (RSSI polling).

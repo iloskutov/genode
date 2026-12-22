@@ -1488,10 +1488,13 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 			Bgscan const bgscan =
 				node.attribute_value("bgscan", Bgscan("simple:30:-70:600"));
 
-			unsigned const scan_interval =
-				Util::check_time(node.attribute_value("scan_interval",
-				                 (unsigned)DEFAULT_SCAN_INTERVAL),
-				                 5, 15*60);
+			/* 0 disables the periodic scan */
+			unsigned const configured_scan_interval =
+				node.attribute_value("scan_interval",
+				                     (unsigned)DEFAULT_SCAN_INTERVAL);
+
+			unsigned const scan_interval = configured_scan_interval
+				? Util::check_time(configured_scan_interval, 5, 15*60) : 0;
 
 			unsigned const update_quality_interval =
 				Util::check_time(node.attribute_value("update_quality_interval",
@@ -1531,6 +1534,10 @@ struct Wifi::Manager : Wifi::Rfkill_notification_handler
 
 		if (_config.intervals_changed(old_config) || initial_config)
 			_try_arming_any_timer();
+
+		/* the periodic scan got enabled, do not wait for the first interval */
+		if (!initial_config && _config.scan_interval && !old_config.scan_interval)
+			_handle_scan_timeout();
 
 		if (_config.rfkill_changed(old_config) || initial_config) {
 			Wifi::set_rfkill(_config.rfkill);

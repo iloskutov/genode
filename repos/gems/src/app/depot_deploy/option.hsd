@@ -100,7 +100,7 @@ schema option
     + node | category: target
   + node vm
     + node | category: target
-  + node i2c
+  + node i2c      | + attr name | type: any | default:
     + node | category: target
 
 + category provided_service

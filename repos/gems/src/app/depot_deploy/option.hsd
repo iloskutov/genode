@@ -98,6 +98,8 @@ schema option
     + node | category: target
   + node aoc
     + node | category: target
+  + node vdec
+    + node | category: target
   + node vm
     + node | category: target
   + node i2c      | + attr name | type: any | default:
@@ -139,6 +141,7 @@ schema option
   + node android_chardev
   + node android_binder
   + node aoc
+  + node vdec
   + node i2c
 
 + node alias

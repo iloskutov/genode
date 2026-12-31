@@ -96,6 +96,8 @@ schema deploy
     + node | category: target
   + node aoc
     + node | category: target
+  + node vdec
+    + node | category: target
   + node vm
     + node | category: target
 
@@ -133,6 +135,7 @@ schema deploy
   + node android_chardev
   + node android_binder
   + node aoc
+  + node vdec
 
 + node alias
   + attr name  | type: any

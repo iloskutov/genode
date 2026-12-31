@@ -63,6 +63,7 @@ struct Sculpt::Connection : List_model<Connection>::Element
 		case Service::Type::ANDROID_CHARDEV: return "Android device nodes";
 		case Service::Type::ANDROID_BINDER:  return "Android binder services";
 		case Service::Type::AOC:         return "AoC of the Pixel";
+		case Service::Type::VDEC:        return "Video decoding";
 		case Service::Type::UNDEFINED:   break;
 		}
 		return "<undefined>";

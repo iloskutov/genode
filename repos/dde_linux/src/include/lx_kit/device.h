@@ -75,6 +75,9 @@ class Lx_kit::Device : List<Device>::Element
 			Io_signal_handler<Irq> handler;
 			State                  state { MASKED };
 
+			/* the EOI of a masked interrupt is passed on at the unmask */
+			bool                   ack_deferred { false };
+
 			Constructible<Platform::Device::Irq> session {};
 
 			Irq(Entrypoint &ep, Type type, unsigned idx, unsigned number);

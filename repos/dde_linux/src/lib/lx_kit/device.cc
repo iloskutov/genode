@@ -58,8 +58,20 @@ void Device::Irq::_handle()
 
 void Device::Irq::ack()
 {
-	if (session.constructed())
-		session->ack();
+	/*
+	 * A masked interrupt stays masked at the interrupt controller as well:
+	 * acknowledged there, a level-triggered interrupt that is still
+	 * asserted would come again at once and be replayed at the unmask,
+	 * when its cause may be gone (threaded handler with IRQF_ONESHOT).
+	 */
+	bool const masked = (state == MASKED || state == MASKED_PENDING);
+
+	if (session.constructed()) {
+		if (masked)
+			ack_deferred = true;
+		else
+			session->ack();
+	}
 
 	switch (state) {
 	case IDLE:           state = IDLE;   break;
@@ -90,6 +102,11 @@ void Device::Irq::unmask(Platform::Device &dev)
 			session.construct(dev, idx);
 
 		session->sigh_omit_initial_signal(handler);
+		session->ack();
+	}
+
+	if (ack_deferred) {
+		ack_deferred = false;
 		session->ack();
 	}
 
